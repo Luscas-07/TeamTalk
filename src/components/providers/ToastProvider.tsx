@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useCallback, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useMemo, useState } from "react";
 import { CheckCircle2, AlertTriangle, Info, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -21,8 +21,9 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     },
     [dismiss],
   );
+  const contextValue = useMemo(() => ({ show }), [show]);
   return (
-    <Ctx.Provider value={{ show }}>
+    <Ctx.Provider value={contextValue}>
       {children}
       <div
         aria-live="polite"
