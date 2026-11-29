@@ -4,6 +4,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { useSession, useIsUnconfigured } from "../providers/SessionProvider";
 import { ChatProvider, useChat } from "../providers/ChatProvider";
+import { OpeningProvider, useOpening } from "./Opening";
 import { useT } from "../providers/PreferencesProvider";
 import { Logo } from "../brand/Logo";
 import { Button } from "../ui/Button";
@@ -88,7 +89,9 @@ function Gate({ children }: { children: React.ReactNode }) {
   if (needsPassword) return <>{children}</>;
   return (
     <ChatProvider>
-      <Frame>{children}</Frame>
+      <OpeningProvider>
+        <Frame>{children}</Frame>
+      </OpeningProvider>
     </ChatProvider>
   );
 }
@@ -98,7 +101,8 @@ const IMMERSIVE = /^\/(conversas|grupos|canais)\/.+/;
 function Frame({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { realtime } = useChat();
-  const immersive = IMMERSIVE.test(path);
+  const { pending } = useOpening();
+  const immersive = IMMERSIVE.test(path) || !!pending;
   const t = useT();
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-bg">

@@ -6,6 +6,8 @@ import { cn } from "@/lib/utils";
 import { ConversationListPane } from "./ConversationList";
 import { useT } from "../providers/PreferencesProvider";
 import { LogoMark } from "../brand/Logo";
+import { ChatLoading } from "../chat/ChatShell";
+import { useOpening } from "../shell/Opening";
 
 const BASE: Record<ConversationType, string> = { direct: "/conversas", group: "/grupos", channel: "/canais" };
 
@@ -18,7 +20,11 @@ const BASE: Record<ConversationType, string> = { direct: "/conversas", group: "/
  */
 export function SectionLayout({ kind, children }: { kind: ConversationType; children: React.ReactNode }) {
   const path = usePathname();
-  const detail = path !== BASE[kind];
+  const { pending, continued, cancel } = useOpening();
+  const routed = path !== BASE[kind];
+  // Abertura otimista: o chat aparece no toque, antes de a rota chegar.
+  const opening = !routed && !!pending;
+  const detail = routed || opening;
   return (
     <div className="relative flex min-h-0 flex-1">
       <div
@@ -32,11 +38,13 @@ export function SectionLayout({ kind, children }: { kind: ConversationType; chil
       </div>
       <div
         className={cn(
-          "min-h-0 min-w-0 flex-1 flex-col bg-bg max-md:animate-push-in motion-reduce:animate-none",
+          "min-h-0 min-w-0 flex-1 flex-col bg-bg",
+          // Já animou na abertura otimista: a troca para a rota é invisível.
+          !(routed && continued) && "max-md:animate-push-in motion-reduce:animate-none",
           detail ? "flex" : "hidden md:flex",
         )}
       >
-        {children}
+        {opening ? <ChatLoading kind={kind} id={pending!} onBack={cancel} /> : children}
       </div>
     </div>
   );

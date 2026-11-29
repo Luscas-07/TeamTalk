@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { Archive, ArchiveRestore, ArrowLeft, Eye, FileSearch, FileText, Info, Lock, Megaphone, MessageCircleOff, Pencil, ShieldCheck, UserPlus } from "lucide-react";
 import { cachedHistory, FIRST_PAGE, historyBound, loadHistory, needsHistoryBound, rememberHistory } from "@/lib/data/history-cache";
 import { ApiError, type AuditRecord, type ConversationType, type Message } from "@/lib/data";
-import { formatBytes, formatDateTime, formatDayLabel, newId, openAsyncUrl } from "@/lib/utils";
+import { formatBytes, formatDateTime, newId, openAsyncUrl } from "@/lib/utils";
 import { useChat } from "../providers/ChatProvider";
 import { usePrefs } from "../providers/PreferencesProvider";
 import { useSession } from "../providers/SessionProvider";
@@ -17,7 +17,7 @@ import { Modal } from "../ui/Modal";
 import { conversationTitle } from "../conversations/ConversationList";
 import { MessageBubble, type UiMessage } from "./MessageBubble";
 import { Composer } from "./Composer";
-import { CHAT_BASE as BASE, ChatHeader, ChatSkeleton } from "./ChatShell";
+import { CHAT_BASE as BASE, ChatHeader, ChatSkeleton, DaySeparator, groupMessages } from "./ChatShell";
 
 // Primeira página menor (abre mais rápido); as anteriores vêm em blocos maiores.
 const PAGE = 50;
@@ -313,15 +313,7 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
     }
   };
 
-  const grouped = useMemo(() => {
-    return messages.map((m, i) => {
-      const prev = messages[i - 1];
-      const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString();
-      const firstInRun =
-        newDay || !prev || prev.sender_id !== m.sender_id || new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() > 5 * 60_000;
-      return { m, newDay, firstInRun };
-    });
-  }, [messages]);
+  const grouped = useMemo(() => groupMessages(messages), [messages]);
 
   const title = conv ? conversationTitle(conv) : "";
   const type = conv?.type ?? kind;
@@ -388,13 +380,7 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
             ) : (
               grouped.map(({ m, newDay, firstInRun }) => (
                 <Fragment key={m.id}>
-                  {newDay && (
-                    <div className="sticky top-2 z-[1] my-3 flex justify-center">
-                      <span className="rounded-lg bg-surface px-3 py-1 text-xs font-medium text-muted shadow-soft">
-                        {formatDayLabel(m.created_at, locale, t.common.today, t.common.yesterday)}
-                      </span>
-                    </div>
-                  )}
+                  {newDay && <DaySeparator at={m.created_at} />}
                   <MessageBubble
                     m={m}
                     mine={m.sender_id === profile?.id}
