@@ -144,3 +144,9 @@ body {
     transition-duration: 1ms !important;
   }
 }
+
+/* Os campos de busca têm botão próprio de limpar (acessível); oculta o nativo. */
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
