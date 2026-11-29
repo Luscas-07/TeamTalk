@@ -1,0 +1,143 @@
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+/* Tema escuro controlado por data-theme no <html> (preferência do usuário). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ------------------------------------------------------------------
+   TeamTalk Design Tokens
+   Paleta base: #EE4D2D, #FF7337, #FFFFFF, #F5F6F8, #1F2937, #22C55E, #DC2626
+   Ajuste de acessibilidade (WCAG AA): textos brancos pequenos usam
+   brand-700 (#D63D1C, contraste 4,6:1). #EE4D2D fica para marca,
+   ícones, áreas grandes e títulos em negrito (≥ 3:1).
+------------------------------------------------------------------- */
+@theme {
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --color-brand-50: #fff4f0;
+  --color-brand-100: #fde7df;
+  --color-brand-200: #fbcdbd;
+  --color-brand-300: #f8a68c;
+  --color-brand-500: #ff7337;
+  --color-brand-600: #ee4d2d;
+  --color-brand-700: #d63d1c;
+  --color-brand-800: #b0321a;
+  --color-brand-900: #7a2312;
+
+  --color-ink: #1f2937;
+  --color-ok: #22c55e;
+  --color-ok-strong: #15803d;
+  --color-danger: #dc2626;
+
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+
+  --shadow-soft: 0 1px 2px rgb(15 23 42 / 0.06), 0 1px 3px rgb(15 23 42 / 0.08);
+  --shadow-pop: 0 10px 30px -10px rgb(15 23 42 / 0.25);
+
+  --animate-fade-in: fade-in 160ms ease-out;
+  --animate-slide-up: slide-up 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-pop: pop 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes slide-up { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+  @keyframes pop { from { opacity: 0; transform: scale(0.96) } to { opacity: 1; transform: none } }
+}
+
+:root {
+  --tt-bg: #f5f6f8;
+  --tt-surface: #ffffff;
+  --tt-surface-2: #f9fafb;
+  --tt-hover: #f3f4f6;
+  --tt-text: #1f2937;
+  --tt-muted: #5b6472;
+  --tt-line: #e5e7eb;
+  --tt-bubble-out: #fde7df;
+  --tt-bubble-in: #ffffff;
+  --tt-chat-bg: #f2efec;
+  --tt-header: #ee4d2d;
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  --tt-bg: #0f141c;
+  --tt-surface: #161d27;
+  --tt-surface-2: #1b2430;
+  --tt-hover: #222c3a;
+  --tt-text: #e8ebf0;
+  --tt-muted: #a3acb9;
+  --tt-line: #2a3442;
+  --tt-bubble-out: #5a2617;
+  --tt-bubble-in: #1f2937;
+  --tt-chat-bg: #0b1017;
+  --tt-header: #1b2430;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--tt-bg);
+  --color-surface: var(--tt-surface);
+  --color-surface-2: var(--tt-surface-2);
+  --color-hover: var(--tt-hover);
+  --color-fg: var(--tt-text);
+  --color-muted: var(--tt-muted);
+  --color-line: var(--tt-line);
+  --color-bubble-out: var(--tt-bubble-out);
+  --color-bubble-in: var(--tt-bubble-in);
+  --color-chat: var(--tt-chat-bg);
+  --color-header: var(--tt-header);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background: var(--tt-bg);
+  color: var(--tt-text);
+  font-family: var(--font-sans);
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-brand-600);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+/* Fundo discreto da área de mensagens */
+.tt-chat-pattern {
+  background-color: var(--tt-chat-bg);
+  background-image: radial-gradient(rgb(238 77 45 / 0.06) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.tt-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--tt-line) transparent;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}
