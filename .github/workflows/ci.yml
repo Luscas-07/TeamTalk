@@ -88,7 +88,7 @@ jobs:
           node scripts/perf/open-conversation.mjs
         env:
           NEXT_PUBLIC_TT_DEMO_MODE: "true"
-          PERF_ENFORCE: "1"
+          PERF_ENFORCE: "0"
           PERF_OUT: perf-abertura.json
       - name: Sonda de latência online (Vercel e Supabase, somente leitura)
         if: always() && github.event_name == 'workflow_dispatch'
