@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, ArchiveRestore, ArrowLeft, Eye, FileSearch, FileText, Info, Lock, Megaphone, MessageCircleOff, Pencil, ShieldCheck, UserPlus } from "lucide-react";
-import { cachedHistory, FIRST_PAGE, historyBound, loadHistory, needsHistoryBound, rememberHistory } from "@/lib/data/history-cache";
+import { cachedHistory, FIRST_PAGE, getHistoryGeneration, historyBound, loadHistory, needsHistoryBound, rememberHistory } from "@/lib/data/history-cache";
 import { ApiError, type AuditRecord, type ConversationType, type Message } from "@/lib/data";
 import { formatBytes, formatDateTime, newId, openAsyncUrl } from "@/lib/utils";
 import { useChat } from "../providers/ChatProvider";
@@ -48,6 +48,9 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const preserveFrom = useRef<number | null>(null);
+  const cachedGeneration = useRef(getHistoryGeneration());
+  const receivedSequence = useRef(0);
+  const recentConfirmed = useRef(new Map<string, { sequence: number; message: Message }>());
   const [retriedList, setRetriedList] = useState(false);
 
   const isGuest = profile?.role === "guest";
@@ -65,19 +68,30 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   }, [api, chat, id]);
 
   const load = async (retry = false) => {
-    const showing = !retry && cachedHistory(id) !== null;
+    const showing = !retry && !!conv && cachedHistory(id) !== null;
+    const snapshotGeneration = getHistoryGeneration();
+    const snapshotSequence = receivedSequence.current;
     if (!showing) setStatus("loading");
     try {
       const rows = await loadHistory(api, id, { fresh: true, bounded });
-      // A resposta do servidor substitui a página em cache; preserva o que
-      // foi enviado (ou falhou) enquanto o histórico carregava.
+      if (getHistoryGeneration() !== snapshotGeneration) return;
+      cachedGeneration.current = snapshotGeneration;
+      // Mescla o resultado da consulta com eventos Realtime e envios concluídos
+      // depois que a consulta começou; sem perder mensagens nem reverter exclusões.
       setMessages((prev) => {
-        const ids = new Set(rows.map((r) => r.id));
+        if (getHistoryGeneration() !== snapshotGeneration) return prev;
         const oldest = rows[0]?.created_at;
-        // Páginas anteriores já carregadas continuam; o resto vem do servidor.
-        const older = prev.filter((p) => p.status === "sent" && !ids.has(p.id) && !!oldest && p.created_at < oldest);
-        const pending = prev.filter((p) => p.status !== "sent" && !ids.has(p.id));
-        return [...older, ...rows.map((m) => ({ ...m, status: "sent" as const })), ...pending];
+        const merged = new Map<string, UiMessage>();
+        for (const p of prev) {
+          if (p.status !== "sent" || (!!oldest && p.created_at < oldest)) merged.set(p.id, p);
+        }
+        for (const m of rows) merged.set(m.id, { ...m, status: "sent" });
+        for (const event of recentConfirmed.current.values()) {
+          if (event.sequence > snapshotSequence) {
+            merged.set(event.message.id, { ...event.message, status: "sent" });
+          }
+        }
+        return [...merged.values()].sort((a, b) => a.created_at.localeCompare(b.created_at));
       });
       if (!showing) {
         setHasMore(rows.length >= FIRST_PAGE);
@@ -99,7 +113,7 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   useEffect(() => {
     return () => {
       const sent = latest.current.filter((m) => m.status === "sent");
-      if (sent.length) rememberHistory(id, sent);
+      if (sent.length) rememberHistory(id, sent, cachedGeneration.current);
     };
   }, [id]);
 
@@ -137,6 +151,7 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
         return;
       }
       if (m.conversation_id !== id) return;
+      recentConfirmed.current.set(m.id, { sequence: ++receivedSequence.current, message: m });
       setMessages((prev) => {
         const i = prev.findIndex((p) => p.id === m.id);
         if (i >= 0) {
@@ -221,6 +236,7 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   const deliver = async (draft: UiMessage) => {
     try {
       const saved = await api.sendMessage({ id: draft.id, conversationId: id, body: draft.body, file: draft.file });
+      recentConfirmed.current.set(saved.id, { sequence: ++receivedSequence.current, message: saved });
       setMessages((prev) => prev.map((p) => (p.id === draft.id ? { ...saved, status: "sent" } : p)));
       chat.upsertLocalMessage(saved);
     } catch (e) {
