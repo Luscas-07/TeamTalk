@@ -30,7 +30,7 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   const conv = chat.conversations.find((c) => c.id === id) ?? null;
 
   // Reabertura: mostra na hora a última página conhecida e revalida em seguida.
-  const [initial] = useState(() => cachedHistory(id));
+  const [initial] = useState(() => chat.conversations.some((c) => c.id === id) ? cachedHistory(id) : null);
   const [messages, setMessages] = useState<UiMessage[]>(() => initial?.map((m) => ({ ...m, status: "sent" as const })) ?? []);
   const [status, setStatus] = useState<"loading" | "ready" | "error">(initial ? "ready" : "loading");
   const [hasMore, setHasMore] = useState(() => (initial ? initial.length >= FIRST_PAGE : false));
