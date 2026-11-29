@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
-import { CheckCircle2, Copy, UserPlus, Wand2 } from "lucide-react";
-import { ApiError, MIN_PASSWORD_LENGTH, type GuestPermissionFlag, type Role } from "@/lib/data";
-import { cn, EMAIL_RE, generatePassword } from "@/lib/utils";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, CheckCircle2, Copy, MessageCirclePlus, UserPlus, Wand2 } from "lucide-react";
+import { ApiError, MIN_PASSWORD_LENGTH, type GuestPermissionFlag, type Profile, type Role } from "@/lib/data";
+import { cn, EMAIL_RE, generatePassword, safeReturnTo } from "@/lib/utils";
 import { Page } from "@/components/shell/Page";
 import { Card, Notice } from "@/components/ui/Display";
 import { Button } from "@/components/ui/Button";
@@ -11,12 +12,29 @@ import { Checkbox, Field, Input } from "@/components/ui/Form";
 import { useSession } from "@/components/providers/SessionProvider";
 import { usePrefs } from "@/components/providers/PreferencesProvider";
 import { useToast } from "@/components/providers/ToastProvider";
+import { useChat } from "@/components/providers/ChatProvider";
 
 type Errors = Partial<Record<"name" | "email" | "password", string>>;
 const FLAGS: GuestPermissionFlag[] = ["can_start_direct", "can_send_attachments", "can_view_prior_history"];
 
 export default function NewUserPage() {
+  return (
+    <Suspense>
+      <NewUserForm />
+    </Suspense>
+  );
+}
+
+function NewUserForm() {
   const { api } = useSession();
+  const chat = useChat();
+  const router = useRouter();
+  const params = useSearchParams();
+  // Contexto de origem: ao vir de "Nova conversa", o fluxo continua até o chat.
+  const returnTo = safeReturnTo(params.get("voltar"), "/admin/usuarios");
+  const offerChat = params.get("iniciar") === "1";
+  const [createdProfile, setCreatedProfile] = useState<Profile | null>(null);
+  const [startingChat, setStartingChat] = useState(false);
   const { t } = usePrefs();
   const toast = useToast();
   const [name, setName] = useState("");
@@ -57,7 +75,9 @@ export default function NewUserPage() {
         guest: role === "guest" ? guest : undefined,
       });
       setCreated(p.full_name);
+      setCreatedProfile(p);
       setPassword("");
+      void chat.reload();
     } catch (err) {
       setFormError(err instanceof ApiError && err.code === "duplicate" ? t.users.errors.duplicate : err instanceof ApiError && err.code === "forbidden" ? t.common.forbidden : t.common.errorGeneric);
     } finally {
@@ -65,8 +85,22 @@ export default function NewUserPage() {
     }
   };
 
+  const startChat = async () => {
+    if (!createdProfile) return;
+    setStartingChat(true);
+    try {
+      const id = await api.startDirect(createdProfile.id);
+      await chat.reload();
+      router.replace(`/conversas/${id}`);
+    } catch {
+      toast.show({ tone: "error", title: t.newChat.startFailed });
+      setStartingChat(false);
+    }
+  };
+
   const reset = () => {
     setCreated(null);
+    setCreatedProfile(null);
     setName("");
     setEmail("");
     setRole("collaborator");
@@ -76,15 +110,27 @@ export default function NewUserPage() {
   const roles: Role[] = ["collaborator", "guest", "admin"];
 
   return (
-    <Page title={t.users.newTitle} subtitle={t.users.subtitle} icon={<UserPlus className="size-5" />} backHref="/admin/usuarios">
+    <Page title={t.users.newTitle} subtitle={t.users.subtitle} icon={<UserPlus className="size-5" />} backHref={returnTo}>
       {created ? (
         <Card className="flex flex-col items-center p-8 text-center animate-pop">
           <CheckCircle2 className="mb-3 size-12 text-ok" aria-hidden />
           <p className="text-lg font-bold">{t.users.created(created)}</p>
           <Notice tone="warn" className="mt-4 text-left">{t.users.passwordDelivery}</Notice>
-          <div className="mt-6 flex flex-col gap-2 sm:flex-row">
-            <Button variant="outline" onClick={reset}>{t.users.createAnother}</Button>
-            <Link href="/admin/usuarios"><Button block>{t.users.backToList}</Button></Link>
+          <p className="mt-3 text-sm text-muted">{t.users.firstAccessInfo}</p>
+          <div className="mt-6 flex w-full flex-col gap-2 sm:w-auto">
+            {offerChat && createdProfile && (
+              <Button size="lg" loading={startingChat} onClick={() => void startChat()} icon={<MessageCirclePlus className="size-5" />}>
+                {t.users.startChatWith(createdProfile.full_name.split(" ")[0])}
+              </Button>
+            )}
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Button variant="outline" onClick={reset} icon={<UserPlus className="size-4" />}>{t.users.createAnother}</Button>
+              <Link href={returnTo} className="sm:flex-1">
+                <Button variant="outline" block icon={<ArrowLeft className="size-4" />}>
+                  {returnTo === "/conversas/nova" ? t.users.backToNewChat : t.users.backToList}
+                </Button>
+              </Link>
+            </div>
           </div>
         </Card>
       ) : (
