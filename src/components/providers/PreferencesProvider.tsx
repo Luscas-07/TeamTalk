@@ -1,5 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
+import { setTopBarColor, topBarColor } from "@/lib/system-bars";
 import { dictionaries, isLocale, type Dictionary, type Locale } from "@/lib/i18n";
 
 export type ThemePref = "light" | "dark" | "system";
@@ -24,12 +26,14 @@ const write = (k: string, v: string) => {
 function applyTheme(theme: ThemePref) {
   const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#161d27" : "#ee4d2d");
+  return dark;
 }
 
 export function PreferencesProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>("pt-BR");
   const [theme, setThemeState] = useState<ThemePref>("light");
+  const [isDark, setIsDark] = useState(false);
+  const pathname = usePathname();
 
   useEffect(() => {
     const l = read("tt-locale");
@@ -45,13 +49,20 @@ export function PreferencesProvider({ children }: { children: React.ReactNode })
   }, [locale]);
 
   useEffect(() => {
-    applyTheme(theme);
+    // Tema aplicado no DOM; o estado só alimenta a cor da barra de status.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setIsDark(applyTheme(theme));
     if (theme !== "system") return;
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const fn = () => applyTheme("system");
+    const fn = () => setIsDark(applyTheme("system"));
     mq.addEventListener("change", fn);
     return () => mq.removeEventListener("change", fn);
   }, [theme]);
+
+  // Barra de status do celular acompanha o topo da tela atual (tema + rota).
+  useEffect(() => {
+    setTopBarColor(topBarColor(pathname ?? "/", isDark));
+  }, [pathname, isDark]);
 
   const setLocale = useCallback((l: Locale) => {
     setLocaleState(l);
