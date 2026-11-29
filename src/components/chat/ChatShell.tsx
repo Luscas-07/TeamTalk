@@ -182,7 +182,7 @@ export function ChatLoading({ kind, id: forced, onBack }: { kind: ConversationTy
     );
   }
   const conv = chat.conversations.find((c) => c.id === id) ?? null;
-  const cached = details ? null : cachedHistory(id);
+  const cached = !details && conv ? cachedHistory(id) : null;
   return (
     <section aria-label={conv ? conversationTitle(conv) : undefined} aria-busy="true" className="flex h-full min-h-0 flex-col">
       <ChatHeader id={id} kind={kind} conv={conv} onBack={onBack} />
