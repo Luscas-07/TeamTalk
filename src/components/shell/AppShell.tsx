@@ -58,6 +58,20 @@ function Gate({ children }: { children: React.ReactNode }) {
   }, [status, needsPassword, needsTerms, pathname, router]);
 
   if (status === "error") return <div className="flex h-dvh items-center justify-center"><ErrorState onRetry={() => void refresh()} /></div>;
+  if (status === "deactivated") {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center">
+        <Logo size={44} />
+        <h1 className="text-xl font-bold">Conta desativada</h1>
+        <p className="max-w-sm text-sm text-muted">
+          Seu acesso ao TeamTalk foi suspenso pelo Administrador. As mensagens e o histórico permanecem preservados.
+          Procure o Administrador se precisar reativar sua conta.
+        </p>
+        <Button variant="outline" icon={<LogOut className="size-4" />}
+          onClick={() => void signOut().then(() => router.replace("/login"))}>Sair</Button>
+      </div>
+    );
+  }
   if (status === "no-profile") {
     return (
       <div className="flex h-dvh flex-col items-center justify-center gap-4 p-6 text-center">

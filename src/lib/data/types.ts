@@ -13,6 +13,8 @@ export interface Profile {
   terms_accepted_at: string | null;
   /** First login with administrator-issued temporary password must rotate it. */
   password_change_required?: boolean;
+  /** Account can be disabled without losing messages or audit history. */
+  is_active?: boolean;
   created_at: string;
 }
 

@@ -40,8 +40,8 @@ export async function requireAdmin(): Promise<{ adminId: string; supabase: Supab
   const supabase = await getServerSupabase();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new HttpError(401, "unauthorized");
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
-  if (profile?.role !== "admin") throw new HttpError(403, "forbidden");
+  const { data: profile } = await supabase.from("profiles").select("role,is_active").eq("id", user.id).maybeSingle();
+  if (profile?.role !== "admin" || profile.is_active === false) throw new HttpError(403, "forbidden");
   return { adminId: user.id, supabase };
 }
 

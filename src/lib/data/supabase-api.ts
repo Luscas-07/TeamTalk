@@ -94,7 +94,9 @@ export class SupabaseApi implements TeamTalkApi {
   }
 
   async listProfiles() {
-    return unwrap(await this.sb.from("profiles").select("*").order("full_name")) as Profile[];
+    const me = await this.getMyProfile();
+    const query = this.sb.from("profiles").select("*").order("full_name");
+    return unwrap(await (me?.role === "admin" ? query : query.eq("is_active", true))) as Profile[];
   }
 
   async listConversations() {
@@ -237,6 +239,19 @@ export class SupabaseApi implements TeamTalkApi {
 
   async changePassword(userId: string, password: string) {
     await postJson(`/api/admin/users/${encodeURIComponent(userId)}/password`, { password });
+  }
+
+  async setUserActive(userId: string, active: boolean): Promise<Profile> {
+    const { profile } = await postJson<{ profile: Profile }>(
+      `/api/admin/users/${encodeURIComponent(userId)}/status`, { active },
+    );
+    return profile;
+  }
+
+  async deleteTestUser(userId: string, email: string): Promise<void> {
+    await postJson(`/api/admin/users/${encodeURIComponent(userId)}/delete`, {
+      email, confirm_test_account: true,
+    });
   }
 
   async listGuestPermissions() {

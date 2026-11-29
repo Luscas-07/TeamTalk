@@ -40,6 +40,8 @@ export interface TeamTalkApi {
   // Administração
   createUser(input: CreateUserInput): Promise<Profile>;
   changePassword(userId: string, password: string): Promise<void>;
+  setUserActive(userId: string, active: boolean): Promise<Profile>;
+  deleteTestUser(userId: string, email: string): Promise<void>;
   listGuestPermissions(): Promise<GuestPermissions[]>;
   setGuestPermissions(perms: GuestPermissions): Promise<void>;
   listCollective(): Promise<CollectiveConversation[]>;

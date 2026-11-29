@@ -238,7 +238,7 @@ export class DemoApi implements TeamTalkApi {
   async signIn(email: string) {
     await wait(300);
     const p = this.store.profiles.find((x) => x.email.toLowerCase() === email.trim().toLowerCase());
-    if (!p) throw new ApiError("invalid", "unauthorized");
+    if (!p || p.is_active === false) throw new ApiError("invalid", "unauthorized");
     sessionStorage.setItem(SESSION_KEY, p.id);
   }
   async signOut() {
@@ -274,6 +274,8 @@ export class DemoApi implements TeamTalkApi {
   async listProfiles() {
     const me = this.requireMe();
     const visible = this.store.profiles.filter((p) => {
+      if (me.role === "admin") return true;
+      if (p.is_active === false) return false;
       if (me.role !== "guest" || p.id === me.id || this.perms(me.id)?.can_start_direct) return true;
       return this.store.members.some((a) => a.user_id === me.id && this.membership(a.conversation_id, p.id));
     });
@@ -458,7 +460,7 @@ export class DemoApi implements TeamTalkApi {
     if (this.store.profiles.some((p) => p.email === email)) throw new ApiError("duplicate", "duplicate");
     const profile: Profile = {
       id: uuid(), email, full_name: input.full_name.trim(), role: input.role, locale: "pt-BR",
-      terms_version: null, terms_accepted_at: null, created_at: new Date().toISOString(),
+      terms_version: null, terms_accepted_at: null, is_active: true, created_at: new Date().toISOString(),
     };
     this.store.profiles.push(profile);
     if (input.role === "guest") {
@@ -480,6 +482,36 @@ export class DemoApi implements TeamTalkApi {
     const target = this.store.profiles.find((p) => p.id === userId);
     if (!target || target.role === "admin") throw new ApiError("forbidden", "forbidden");
     this.logAdmin("password_changed", userId, null, {});
+    this.persist();
+  }
+
+  async setUserActive(userId: string, active: boolean): Promise<Profile> {
+    const admin = this.requireAdmin();
+    const target = this.store.profiles.find((p) => p.id === userId);
+    if (!target || target.role === "admin" || target.id === admin.id)
+      throw new ApiError("forbidden", "forbidden");
+    target.is_active = active;
+    this.logAdmin(active ? "user_reactivated" : "user_deactivated", userId, null, {});
+    this.persist();
+    return target;
+  }
+
+  async deleteTestUser(userId: string, email: string): Promise<void> {
+    this.requireAdmin();
+    const target = this.store.profiles.find((p) => p.id === userId);
+    if (!target || target.role === "admin" || target.is_active !== false ||
+        target.email.toLowerCase() !== email.trim().toLowerCase() ||
+        !!target.terms_accepted_at ||
+        this.store.messages.some((m) => m.sender_id === userId) ||
+        this.store.members.some((m) => m.user_id === userId) ||
+        this.store.conversations.some((c) => c.created_by === userId) ||
+        this.store.adminActions.some((a) => a.actor_id === userId &&
+          a.action !== "first_password_changed")) {
+      throw new ApiError("conta com histórico ou vínculos", "forbidden");
+    }
+    this.logAdmin("test_user_deleted", userId, null, { email: target.email });
+    this.store.profiles = this.store.profiles.filter((p) => p.id !== userId);
+    this.store.guestPerms = this.store.guestPerms.filter((p) => p.user_id !== userId);
     this.persist();
   }
 

@@ -4,7 +4,7 @@ import { getApi, type GuestPermissions, type Profile, type TeamTalkApi } from "@
 import { config, isSupabaseConfigured } from "@/lib/config";
 import { usePrefs } from "./PreferencesProvider";
 
-type Status = "loading" | "anonymous" | "no-profile" | "ready" | "unconfigured" | "error";
+type Status = "loading" | "anonymous" | "no-profile" | "deactivated" | "ready" | "unconfigured" | "error";
 
 interface Session {
   api: TeamTalkApi;
@@ -41,6 +41,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       setProfile(p);
+      if (p.is_active === false) {
+        setGuestPerms(null);
+        setStatus("deactivated");
+        return;
+      }
       setGuestPerms(p.role === "guest" ? await api.getMyGuestPermissions() : null);
       setStatus("ready");
     } catch {
