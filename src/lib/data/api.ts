@@ -1,5 +1,5 @@
 import type {
-  AdminAction, AdminStats, AuditAccessEntry, AuditFilters, AuditRecord, CollectiveConversation,
+  AdminAction, AdminStats, CollectiveInput, PostingPolicy, AuditAccessEntry, AuditFilters, AuditRecord, CollectiveConversation,
   ConversationSummary, CreateUserInput, GuestPermissions, Member, Message, NotificationItem,
   Profile, RealtimeHandlers, SendMessageInput,
 } from "./types";
@@ -45,8 +45,11 @@ export interface TeamTalkApi {
   listGuestPermissions(): Promise<GuestPermissions[]>;
   setGuestPermissions(perms: GuestPermissions): Promise<void>;
   listCollective(): Promise<CollectiveConversation[]>;
-  createCollective(input: { type: "group" | "channel"; name: string; description: string | null; memberIds: string[] }): Promise<string>;
+  createCollective(input: { type: "group" | "channel"; name: string; description: string | null; memberIds: string[]; posting_policy?: PostingPolicy }): Promise<string>;
   setMembers(conversationId: string, add: string[], remove: string[]): Promise<void>;
+  getCollective(conversationId: string): Promise<CollectiveConversation | null>;
+  updateCollective(conversationId: string, input: CollectiveInput): Promise<void>;
+  setArchived(conversationId: string, archived: boolean): Promise<void>;
   adminStats(): Promise<AdminStats>;
   adminRecentActions(limit?: number): Promise<AdminAction[]>;
 
