@@ -356,14 +356,24 @@ export class DemoApi implements TeamTalkApi {
     return id;
   }
 
-  async listMessages(conversationId: string, opts?: { before?: string; limit?: number }) {
+  async listMessages(conversationId: string, opts?: { before?: string; after?: string; limit?: number }) {
     await wait(220);
     const me = this.requireMe();
     if (!this.membership(conversationId, me.id)) return [];
     const all = this.store.messages.filter(
-      (m) => m.conversation_id === conversationId && this.canSee(m, me.id) && (!opts?.before || m.created_at < opts.before),
+      (m) =>
+        m.conversation_id === conversationId &&
+        this.canSee(m, me.id) &&
+        (!opts?.before || m.created_at < opts.before) &&
+        (!opts?.after || m.created_at >= opts.after),
     );
     return all.slice(-(opts?.limit ?? 50)).map((m) => ({ ...m }));
+  }
+
+  async getMembershipStart(conversationId: string) {
+    await wait(120);
+    const me = this.requireMe();
+    return this.membership(conversationId, me.id)?.joined_at ?? null;
   }
 
   async sendMessage({ id, conversationId, body, file }: SendMessageInput) {
