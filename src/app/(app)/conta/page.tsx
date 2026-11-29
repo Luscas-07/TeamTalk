@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, ChevronRight, FileText, Globe, KeyRound, LogOut, Moon, RotateCcw, ShieldCheck, UserRound } from "lucide-react";
+import { Bell, ChevronRight, Download, FileText, Globe, KeyRound, LogOut, Moon, RotateCcw, ShieldCheck, UserRound } from "lucide-react";
 import type { GuestPermissionFlag } from "@/lib/data";
 import { formatDateTime, cn } from "@/lib/utils";
 import { config } from "@/lib/config";
@@ -177,6 +177,15 @@ export default function AccountPage() {
           <ChevronRight className="size-5 text-muted" aria-hidden />
         </Link>
       )}
+
+      <Link href="/instalar" className="mb-5 flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-surface p-4 shadow-soft transition hover:bg-hover">
+        <span className="inline-flex size-10 items-center justify-center rounded-xl bg-brand-100 text-brand-700"><Download className="size-5" aria-hidden /></span>
+        <span className="flex-1">
+          <span className="block font-semibold">{locale === "en" ? "Install TeamTalk" : "Instalar TeamTalk"}</span>
+          <span className="block text-sm text-muted">{locale === "en" ? "Add TeamTalk to your home screen" : "Adicionar à tela inicial do celular ou computador"}</span>
+        </span>
+        <ChevronRight className="size-5 text-muted" aria-hidden />
+      </Link>
 
       <Card className="mb-5 divide-y divide-line">
         <Link href="/termos" className="flex items-center justify-between px-4 py-3.5 transition hover:bg-hover">
