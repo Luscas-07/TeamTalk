@@ -7,6 +7,13 @@ const PUBLIC_PATHS = ["/login", "/instalar", "/offline.html", "/manifest.webmani
  * Renova a sessão do Supabase (cookies) e faz a checagem otimista de
  * autenticação das rotas privadas. A autorização real fica no banco (RLS)
  * e nas rotas de API do servidor.
+ *
+ * Usa `getClaims()` (recomendado pelo Supabase para proxy/middleware): valida
+ * a assinatura do JWT localmente quando o projeto usa chaves assimétricas
+ * (JWKS em cache) e só consulta o Auth pela rede quando necessário — inclusive
+ * para renovar um token expirado. Antes, `getUser()` fazia uma ida e volta ao
+ * Auth em TODA navegação, o que atrasava a abertura de cada conversa.
+ * O cabeçalho Server-Timing (`auth`) mostra esse custo no DevTools.
  */
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -25,7 +32,10 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  const { data: { user } } = await supabase.auth.getUser();
+  const started = performance.now();
+  const { data } = await supabase.auth.getClaims();
+  const timing = `auth;dur=${(performance.now() - started).toFixed(1)}`;
+  const user = data?.claims?.sub ?? null;
   const path = request.nextUrl.pathname;
   const isPublic = PUBLIC_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
 
@@ -33,8 +43,11 @@ export async function proxy(request: NextRequest) {
     const to = request.nextUrl.clone();
     to.pathname = "/login";
     to.search = "";
-    return NextResponse.redirect(to);
+    const redirect = NextResponse.redirect(to);
+    redirect.headers.set("Server-Timing", timing);
+    return redirect;
   }
+  response.headers.set("Server-Timing", timing);
   return response;
 }
 
