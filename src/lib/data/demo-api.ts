@@ -8,11 +8,15 @@ import type { TeamTalkApi } from "./api";
 import {
   ApiError, type AdminAction, type AuditAccessEntry, type AuditFilters, type AuditRecord, type CollectiveConversation,
   type ConversationSummary, type ConversationType, type CreateUserInput, type GuestPermissions, type Member,
-  type Message, type NotificationItem, type Profile, type RealtimeHandlers, type SendMessageInput,
+  type Message, type NotificationItem, type PostingPolicy, type Profile, type RealtimeHandlers, type SendMessageInput,
+  type CollectiveInput,
 } from "./types";
 import type { Locale } from "../i18n";
 
-interface Conv { id: string; type: ConversationType; name: string | null; description: string | null; created_at: string; created_by: string }
+interface Conv {
+  id: string; type: ConversationType; name: string | null; description: string | null; created_at: string; created_by: string;
+  archived_at?: string | null; archived_by?: string | null; posting_policy?: PostingPolicy;
+}
 interface Membership { conversation_id: string; user_id: string; joined_at: string; last_read_at: string }
 interface AuditEvent {
   id: number; seq: number; event: "created" | "deleted"; message: Message; conversation_type: ConversationType;
@@ -32,7 +36,7 @@ interface Store {
 
 const STORE_KEY = "tt-demo-store";
 const SESSION_KEY = "tt-demo-session";
-const STORE_VERSION = 3;
+const STORE_VERSION = 4;
 
 const uuid = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -78,7 +82,7 @@ function seed(): Store {
     conv("c0000000-0000-4000-8000-000000000002", "group", "Planejamento Estratégico", "Metas, OKRs e ciclo de planejamento"),
     conv("c0000000-0000-4000-8000-000000000003", "group", "Inteligência de Mercado", "Concorrência, tendências e dados de mercado"),
     conv("c0000000-0000-4000-8000-000000000004", "channel", "Projetos Estratégicos", "Status dos projetos prioritários"),
-    conv("c0000000-0000-4000-8000-000000000005", "channel", "Comunicados Corporativos", "Avisos oficiais do setor"),
+    { ...conv("c0000000-0000-4000-8000-000000000005", "channel", "Comunicados Corporativos", "Avisos oficiais do setor"), posting_policy: "admins" },
     conv("c0000000-0000-4000-8000-000000000006", "direct", null, null),
     conv("c0000000-0000-4000-8000-000000000007", "direct", null, null),
     conv("c0000000-0000-4000-8000-000000000008", "direct", null, null),
@@ -211,6 +215,16 @@ export class DemoApi implements TeamTalkApi {
   private termsOk(p: Profile) {
     return p.role === "admin" || !!p.terms_accepted_at;
   }
+  private canPost(convId: string, p: Profile) {
+    const c = this.store.conversations.find((x) => x.id === convId);
+    return (
+      !!c && this.termsOk(p) && !!this.membership(convId, p.id) && !c.archived_at &&
+      ((c.posting_policy ?? "all") === "all" || p.role === "admin")
+    );
+  }
+  private notifyConversationChange() {
+    this.listeners.forEach((l) => (l.onConversationChange ?? l.onMembershipChange)());
+  }
   private logAccess(action: string, filters: Record<string, unknown>, count: number) {
     const me = this.requireAdmin();
     this.store.accessLog.unshift({
@@ -302,6 +316,8 @@ export class DemoApi implements TeamTalkApi {
           last_message_at: last?.created_at ?? null,
           unread_count: visible.filter((x) => x.created_at > mem.last_read_at && x.sender_id !== me.id && !x.deleted_at).length,
           created_at: c.created_at,
+          archived_at: c.archived_at ?? null,
+          posting_policy: c.posting_policy ?? "all",
         };
       })
       .sort((a, b) => (b.last_message_at ?? b.created_at).localeCompare(a.last_message_at ?? a.created_at));
@@ -354,7 +370,7 @@ export class DemoApi implements TeamTalkApi {
     await wait(350);
     if (typeof navigator !== "undefined" && !navigator.onLine) throw new ApiError("offline", "network");
     const me = this.requireMe();
-    if (!this.termsOk(me) || !this.membership(conversationId, me.id)) throw new ApiError("forbidden", "forbidden");
+    if (!this.canPost(conversationId, me)) throw new ApiError("forbidden", "forbidden");
     if (file && me.role === "guest" && !this.perms(me.id)?.can_send_attachments) throw new ApiError("forbidden", "forbidden");
     const dup = this.store.messages.find((m) => m.id === id);
     if (dup) return { ...dup };
@@ -535,19 +551,69 @@ export class DemoApi implements TeamTalkApi {
     this.requireAdmin();
     return this.store.conversations
       .filter((c) => c.type !== "direct")
-      .map((c) => ({
-        id: c.id, type: c.type as "group" | "channel", name: c.name!, description: c.description, created_at: c.created_at,
-        member_ids: this.store.members.filter((m) => m.conversation_id === c.id).map((m) => m.user_id),
-      }))
+      .map((c) => this.toCollective(c))
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async createCollective(input: { type: "group" | "channel"; name: string; description: string | null; memberIds: string[] }) {
+  private toCollective(c: Conv): CollectiveConversation {
+    return {
+      id: c.id, type: c.type as "group" | "channel", name: c.name!, description: c.description, created_at: c.created_at,
+      created_by: c.created_by, archived_at: c.archived_at ?? null, posting_policy: c.posting_policy ?? "all",
+      member_ids: this.store.members.filter((m) => m.conversation_id === c.id).map((m) => m.user_id),
+    };
+  }
+
+  private requireCollective(id: string) {
+    const c = this.store.conversations.find((x) => x.id === id);
+    if (!c || c.type === "direct") throw new ApiError("not found", "not_found");
+    return c;
+  }
+
+  async getCollective(conversationId: string) {
+    await wait();
+    const me = this.requireMe();
+    const c = this.store.conversations.find((x) => x.id === conversationId && x.type !== "direct");
+    if (!c || (me.role !== "admin" && !this.membership(c.id, me.id))) return null;
+    return this.toCollective(c);
+  }
+
+  async updateCollective(conversationId: string, input: CollectiveInput) {
+    await wait(250);
+    this.requireAdmin();
+    const c = this.requireCollective(conversationId);
+    if (c.archived_at) throw new ApiError("archived", "validation");
+    const name = input.name.trim();
+    if (name.length < 2 || name.length > 80) throw new ApiError("name", "validation");
+    const policy = input.posting_policy ?? c.posting_policy ?? "all";
+    if (c.type !== "channel" && policy !== "all") throw new ApiError("policy", "validation");
+    const before = { name: c.name, description: c.description, posting_policy: c.posting_policy ?? "all" };
+    Object.assign(c, { name, description: input.description?.trim() || null, posting_policy: policy });
+    this.logAdmin("conversation_updated", null, conversationId, { before, after: { name, description: c.description, posting_policy: policy } });
+    this.persist();
+    this.notifyConversationChange();
+  }
+
+  async setArchived(conversationId: string, archived: boolean) {
+    await wait(250);
+    const admin = this.requireAdmin();
+    const c = this.requireCollective(conversationId);
+    if (archived === !!c.archived_at) return;
+    c.archived_at = archived ? new Date().toISOString() : null;
+    c.archived_by = archived ? admin.id : null;
+    this.logAdmin(archived ? "conversation_archived" : "conversation_unarchived", null, conversationId, { name: c.name });
+    this.persist();
+    this.notifyConversationChange();
+  }
+
+  async createCollective(input: { type: "group" | "channel"; name: string; description: string | null; memberIds: string[]; posting_policy?: PostingPolicy }) {
     await wait(300);
     const admin = this.requireAdmin();
     const id = uuid();
     const now = new Date().toISOString();
-    this.store.conversations.push({ id, type: input.type, name: input.name.trim(), description: input.description, created_at: now, created_by: admin.id });
+    this.store.conversations.push({
+      id, type: input.type, name: input.name.trim(), description: input.description, created_at: now, created_by: admin.id,
+      posting_policy: input.type === "channel" ? input.posting_policy ?? "all" : "all",
+    });
     for (const u of new Set([admin.id, ...input.memberIds])) {
       this.store.members.push({ conversation_id: id, user_id: u, joined_at: now, last_read_at: now });
     }
@@ -560,6 +626,7 @@ export class DemoApi implements TeamTalkApi {
   async setMembers(conversationId: string, add: string[], remove: string[]) {
     await wait();
     this.requireAdmin();
+    if (this.requireCollective(conversationId).archived_at) throw new ApiError("archived", "validation");
     const now = new Date().toISOString();
     for (const u of add) {
       if (!this.membership(conversationId, u)) this.store.members.push({ conversation_id: conversationId, user_id: u, joined_at: now, last_read_at: now });
@@ -587,7 +654,8 @@ export class DemoApi implements TeamTalkApi {
     this.requireAdmin();
     return this.store.adminActions.slice(0, limit).map((a) => ({
       ...a,
-      target_id: a.target_id ? this.store.conversations.find((c) => c.id === a.target_id)?.name ?? a.target_id : null,
+      // Mantém o id bruto (filtro por conversa) e expõe o nome para exibição.
+      target_name: a.target_name ?? (a.target_id ? this.store.conversations.find((c) => c.id === a.target_id)?.name ?? null : null),
     }));
   }
 

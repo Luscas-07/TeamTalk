@@ -1,14 +1,16 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Info, Lock, MessageCircleOff, ShieldCheck } from "lucide-react";
-import { ApiError, type ConversationType, type Member, type Message } from "@/lib/data";
-import { cn, formatDayLabel, newId, openAsyncUrl } from "@/lib/utils";
+import { Archive, ArchiveRestore, ArrowLeft, FileSearch, Info, Lock, Megaphone, MessageCircleOff, Pencil, ShieldCheck, UserPlus } from "lucide-react";
+import { ApiError, type ConversationType, type Message } from "@/lib/data";
+import { formatDateTime, formatDayLabel, newId, openAsyncUrl } from "@/lib/utils";
 import { useChat } from "../providers/ChatProvider";
 import { usePrefs } from "../providers/PreferencesProvider";
 import { useSession } from "../providers/SessionProvider";
 import { useToast } from "../providers/ToastProvider";
-import { Avatar, EmptyState, ErrorState, RoleBadge, Spinner } from "../ui/Display";
+import { Avatar, EmptyState, ErrorState, Spinner } from "../ui/Display";
+import { ActionMenu } from "../ui/ActionMenu";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
 import { conversationTitle } from "../conversations/ConversationList";
@@ -32,8 +34,8 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [infoOpen, setInfoOpen] = useState(false);
-  const [members, setMembers] = useState<Member[] | null>(null);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [archiving, setArchiving] = useState(false);
 
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -42,6 +44,10 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
 
   const isGuest = profile?.role === "guest";
   const canAttach = !isGuest || !!guestPerms?.can_send_attachments;
+  const isAdmin = profile?.role === "admin";
+  const archived = !!conv?.archived_at;
+  // Canal com publicação restrita: somente Administradores escrevem.
+  const readOnly = conv?.posting_policy === "admins" && !isAdmin;
 
   const markRead = useCallback(() => {
     if (document.visibilityState !== "visible") return;
@@ -53,7 +59,11 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
     setStatus("loading");
     try {
       const rows = await api.listMessages(id, { limit: PAGE });
-      setMessages(rows.map((m) => ({ ...m, status: "sent" })));
+      // Preserva o que foi enviado enquanto o histórico carregava.
+      setMessages((prev) => {
+        const ids = new Set(rows.map((r) => r.id));
+        return [...rows.map((m) => ({ ...m, status: "sent" as const })), ...prev.filter((p) => !ids.has(p.id))];
+      });
       setHasMore(rows.length === PAGE);
       setStatus("ready");
       stickToBottom.current = true;
@@ -217,9 +227,18 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   const openAttachment = (path: string) =>
     openAsyncUrl(() => api.getAttachmentUrl(path)).catch(() => toast.show({ tone: "error", title: t.chat.downloadFailed }));
 
-  const openInfo = async () => {
-    setInfoOpen(true);
-    if (!members) setMembers(await api.listMembers(id).catch(() => []));
+  const toggleArchive = async (value: boolean) => {
+    setArchiving(true);
+    try {
+      await api.setArchived(id, value);
+      setConfirmArchive(false);
+      await chat.reload();
+      toast.show({ tone: "success", title: value ? t.manage.archivedToast : t.manage.unarchivedToast });
+    } catch {
+      toast.show({ tone: "error", title: t.common.errorGeneric });
+    } finally {
+      setArchiving(false);
+    }
   };
 
   const grouped = useMemo(() => {
@@ -259,19 +278,38 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
         <Link href={BASE[type]} aria-label={t.common.back} className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15 md:hidden">
           <ArrowLeft className="size-6" />
         </Link>
-        <button onClick={openInfo} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 text-left md:hover:bg-hover md:px-2 md:-mx-2">
+        <Link href={`${BASE[type]}/${id}/detalhes`} aria-label={`${t.manage.details}: ${title}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 text-left md:-mx-2 md:px-2 md:hover:bg-hover">
           <Avatar name={title || null} seed={conv?.other_user_id ?? id} kind={type} size={40} />
           <span className="min-w-0">
-            <span className="block truncate text-[16px] font-semibold leading-tight">{title || "…"}</span>
+            <span className="flex items-center gap-1.5">
+              <span className="truncate text-[16px] font-semibold leading-tight">{title || "…"}</span>
+              {archived && <Archive className="size-4 shrink-0 opacity-80" aria-label={t.common.archived} />}
+            </span>
             <span className="block truncate text-xs text-white/85 md:text-muted">{subtitle}</span>
           </span>
-        </button>
+        </Link>
         <span className="hidden items-center gap-1.5 rounded-full bg-hover px-3 py-1 text-xs text-muted lg:inline-flex" title={t.account.privacyBody}>
           <ShieldCheck className="size-3.5" aria-hidden /> {t.chat.auditedNotice}
         </span>
-        <button onClick={openInfo} aria-label={t.chat.info} title={t.chat.info} className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15 md:text-muted md:hover:bg-hover">
-          <Info className="size-[22px]" />
-        </button>
+        {isAdmin && type !== "direct" ? (
+          <ActionMenu
+            tone="inverse"
+            label={t.common.moreOptions}
+            items={[
+              { label: t.manage.details, icon: <Info />, href: `${BASE[type]}/${id}/detalhes` },
+              { label: t.manage.edit, icon: <Pencil />, href: `${BASE[type]}/${id}/detalhes`, hidden: archived },
+              { label: t.manage.manageMembers, icon: <UserPlus />, href: `${BASE[type]}/${id}/detalhes`, hidden: archived },
+              { label: t.manage.viewInAudit, icon: <FileSearch />, href: `/admin/auditoria?conversa=${encodeURIComponent(id)}` },
+              archived
+                ? { label: t.manage.unarchive, icon: <ArchiveRestore />, onSelect: () => void toggleArchive(false) }
+                : { label: type === "group" ? t.manage.archiveGroup : t.manage.archiveChannel, icon: <Archive />, tone: "danger", onSelect: () => setConfirmArchive(true) },
+            ]}
+          />
+        ) : (
+          <Link href={`${BASE[type]}/${id}/detalhes`} aria-label={t.chat.info} title={t.chat.info} className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15 md:text-muted md:hover:bg-hover">
+            <Info className="size-[22px]" />
+          </Link>
+        )}
       </header>
 
       {/* Mensagens */}
@@ -329,7 +367,24 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
         )}
       </div>
 
-      <Composer onSend={send} canAttach={canAttach} disabled={status !== "ready"} />
+      {archived ? (
+        <div role="status" className="flex flex-wrap items-center justify-center gap-2 border-t border-line bg-surface px-4 py-3 pb-safe text-center text-sm text-muted">
+          <Archive className="size-4 shrink-0" aria-hidden />
+          <span>{t.manage.archivedNotice(formatDateTime(conv!.archived_at!, locale))}</span>
+          {isAdmin && (
+            <Button variant="outline" size="sm" loading={archiving} onClick={() => void toggleArchive(false)} icon={<ArchiveRestore className="size-4" />}>
+              {t.manage.unarchive}
+            </Button>
+          )}
+        </div>
+      ) : readOnly ? (
+        <div role="status" className="flex items-center justify-center gap-2 border-t border-line bg-surface px-4 py-3.5 pb-safe text-center text-sm text-muted">
+          <Megaphone className="size-4 shrink-0 text-brand-600" aria-hidden />
+          {t.manage.readOnlyNotice}
+        </div>
+      ) : (
+        <Composer onSend={send} canAttach={canAttach} disabled={status === "error"} />
+      )}
 
       <Modal
         open={!!confirmDelete}
@@ -345,33 +400,15 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
         <p className="text-sm text-muted">{t.chat.deleteConfirmBody}</p>
       </Modal>
 
-      <Modal open={infoOpen} onClose={() => setInfoOpen(false)} title={t.chat.info}>
-        <div className="flex flex-col items-center gap-2 pb-4 pt-2 text-center">
-          <Avatar name={title || null} seed={conv?.other_user_id ?? id} kind={type} size={72} />
-          <p className="text-lg font-bold">{title}</p>
-          {conv?.description && <p className="text-sm text-muted">{conv.description}</p>}
-          <p className={cn("inline-flex items-center gap-1.5 text-xs text-muted")}>
-            <ShieldCheck className="size-3.5" aria-hidden /> {t.chat.auditedNotice}
-          </p>
-        </div>
-        <h3 className="mb-1 text-sm font-semibold text-muted">{t.chat.membersTitle}</h3>
-        {!members ? (
-          <Spinner className="py-4" />
-        ) : (
-          <ul className="divide-y divide-line">
-            {members.map((mb) => (
-              <li key={mb.user_id} className="flex items-center gap-3 py-2.5">
-                <Avatar name={mb.full_name} seed={mb.user_id} size={40} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold">{mb.full_name}{mb.user_id === profile?.id && ` (${t.chat.you})`}</p>
-                  <p className="truncate text-xs text-muted">{mb.email}</p>
-                </div>
-                <RoleBadge role={mb.role} />
-              </li>
-            ))}
-          </ul>
-        )}
-      </Modal>
+      <ConfirmDialog
+        open={confirmArchive}
+        title={t.manage.archiveConfirmTitle}
+        body={t.manage.archiveConfirmBody}
+        confirmLabel={type === "group" ? t.manage.archiveGroup : t.manage.archiveChannel}
+        loading={archiving}
+        onConfirm={() => void toggleArchive(true)}
+        onCancel={() => setConfirmArchive(false)}
+      />
     </section>
   );
 }

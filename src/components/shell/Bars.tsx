@@ -30,10 +30,16 @@ export function AppBar({
 }
 
 /** Cabeçalho de página no desktop. */
-export function PageHeader({ title, subtitle, actions, icon }: { title: string; subtitle?: string; actions?: React.ReactNode; icon?: React.ReactNode }) {
+export function PageHeader({ title, subtitle, actions, icon, backHref }: { title: string; subtitle?: string; actions?: React.ReactNode; icon?: React.ReactNode; backHref?: string }) {
+  const t = useT();
   return (
     <div className="hidden items-start justify-between gap-4 pb-6 md:flex">
       <div className="flex items-center gap-3">
+        {backHref && (
+          <Link href={backHref} aria-label={t.common.back} title={t.common.back} className="-ml-2 inline-flex size-11 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-fg">
+            <ArrowLeft className="size-5" aria-hidden />
+          </Link>
+        )}
         {icon && <span className="inline-flex size-11 items-center justify-center rounded-2xl bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200">{icon}</span>}
         <div>
           <h1 className="text-2xl font-bold tracking-tight">{title}</h1>

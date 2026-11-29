@@ -11,4 +11,7 @@ for f in "$DIR"/../migrations/*.sql; do
   echo "→ aplicando $(basename "$f")"
   psql -d "$DB" -v ON_ERROR_STOP=1 -q -f "$f"
 done
-psql -d "$DB" -v ON_ERROR_STOP=1 -q -At -f "$DIR/10_rls_tests.sql"
+for t in "$DIR"/[1-9]*_tests.sql; do
+  echo "→ testes $(basename "$t")"
+  psql -d "$DB" -v ON_ERROR_STOP=1 -q -At -f "$t"
+done

@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { Ban, Eye, FileSearch, FileText, Fingerprint, Hash, Link2, ListChecks, Search, ShieldAlert, ShieldCheck, Users, MessageCircle } from "lucide-react";
 import type { AuditAccessEntry, AuditRecord, Profile } from "@/lib/data";
 import { cn, formatBytes, formatDateTime, openAsyncUrl } from "@/lib/utils";
@@ -15,6 +16,16 @@ type Tab = "messages" | "access" | "integrity";
 const PAGE = 50;
 
 export default function AuditPage() {
+  return (
+    <Suspense>
+      <AuditScreen />
+    </Suspense>
+  );
+}
+
+function AuditScreen() {
+  // Atalho vindo dos detalhes de um grupo/canal: filtro pré-preenchido.
+  const initialConversation = useSearchParams().get("conversa") ?? "";
   const { t } = usePrefs();
   const [tab, setTab] = useState<Tab>("messages");
   const tabs: { id: Tab; label: string; icon: typeof Search }[] = [
@@ -38,20 +49,20 @@ export default function AuditPage() {
           </button>
         ))}
       </div>
-      {tab === "messages" && <MessagesTab />}
+      {tab === "messages" && <MessagesTab initialConversation={initialConversation} />}
       {tab === "access" && <AccessTab />}
       {tab === "integrity" && <IntegrityTab />}
     </Page>
   );
 }
 
-function MessagesTab() {
+function MessagesTab({ initialConversation }: { initialConversation: string }) {
   const { api } = useSession();
   const { t, locale } = usePrefs();
   const toast = useToast();
   const [convs, setConvs] = useState<{ id: string; type: string; name: string | null }[]>([]);
   const [people, setPeople] = useState<Profile[]>([]);
-  const [conversationId, setConversationId] = useState("");
+  const [conversationId, setConversationId] = useState(initialConversation);
   const [senderId, setSenderId] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
