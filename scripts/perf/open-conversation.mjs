@@ -20,9 +20,13 @@ const ROUNDS = Number(process.env.PERF_ROUNDS ?? 2);
 const BUDGET = { shell: 1000, historico: 2000 };
 
 // Perfis no padrão do Chrome DevTools (latência de ida e volta, banda em bytes/s).
+// `server`: atraso extra em cada resposta RSC, simulando o que o servidor local
+// do CI não tem: função fria na Vercel + ida e volta do proxy ao Supabase Auth.
+const SLOW_SERVER_MS = Number(process.env.PERF_SLOW_SERVER_MS ?? 800);
 const PROFILES = [
-  { name: "4G lento", latency: 150, down: (1.6 * 1024 * 1024) / 8, up: (750 * 1024) / 8, cpu: 4 },
-  { name: "3G", latency: 300, down: (780 * 1024) / 8, up: (330 * 1024) / 8, cpu: 4 },
+  { name: "4G lento", latency: 150, down: (1.6 * 1024 * 1024) / 8, up: (750 * 1024) / 8, cpu: 4, server: 0 },
+  { name: "3G", latency: 300, down: (780 * 1024) / 8, up: (330 * 1024) / 8, cpu: 4, server: 0 },
+  { name: `4G lento + servidor lento (+${SLOW_SERVER_MS} ms)`, latency: 150, down: (1.6 * 1024 * 1024) / 8, up: (750 * 1024) / 8, cpu: 4, server: SLOW_SERVER_MS },
 ];
 
 const median = (a) => {
@@ -57,6 +61,12 @@ async function measureProfile(browser, profile) {
     uploadThroughput: profile.up,
   });
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: profile.cpu });
+  if (profile.server) {
+    await page.route("**/*", async (route) => {
+      if (route.request().headers()["rsc"] === "1") await new Promise((r) => setTimeout(r, profile.server));
+      await route.fallback();
+    });
+  }
 
   // Requisições de navegação (RSC) feitas durante cada abertura.
   let rsc = [];

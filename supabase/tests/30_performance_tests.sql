@@ -31,6 +31,11 @@ insert into public.conversation_members (conversation_id, user_id, joined_at)
 values (test.id('grp'), test.id('gil'), now())
 on conflict do nothing;
 update public.conversation_members set joined_at = now() where conversation_id = test.id('grp') and user_id = test.id('gil');
+alter table public.messages disable trigger user;
+insert into public.messages (conversation_id, sender_id, body, created_at)
+select test.id('grp'), test.id('carla'), 'Depois da entrada ' || g, now() + make_interval(secs => g)
+from generate_series(1, 5) g;
+alter table public.messages enable trigger user;
 analyze public.messages;
 analyze public.conversation_members;
 
@@ -65,8 +70,15 @@ call test.logout();
 
 call test.login('gil');
 do $$ begin
-  perform test.timed('Convidado sem histórico anterior (grupo)', format(
-    'select * from public.messages where conversation_id = %L order by created_at desc limit 50', test.id('grp')), 10);
+  -- Sem limite: a RLS descarta as 5.000 linhas invisíveis uma a uma.
+  perform test.timed('Convidado sem limite (grupo, informativo)', format(
+    'select * from public.messages where conversation_id = %L order by created_at desc limit 50', test.id('grp')), 5);
+  -- Como o app consulta agora: a partir da entrada do Convidado (RN-005).
+  perform test.timed('Convidado com limite de entrada (grupo)', format(
+    'select * from public.messages where conversation_id = %L and created_at >= %L order by created_at desc limit 50',
+    test.id('grp'), (select joined_at from public.conversation_members where conversation_id = test.id('grp') and user_id = auth.uid())));
+  perform test.ok((select joined_at from public.conversation_members where conversation_id = test.id('grp') and user_id = auth.uid()) is not null,
+    'Convidado lê a própria data de entrada (limite do histórico)');
 end $$;
 call test.logout();
 
@@ -78,7 +90,9 @@ do $$ begin
   perform test.ok((select ms from perf where caso = 'Histórico de grupo (50 de 5.000)') < 25, 'Histórico de grupo: até 25 ms no banco');
   perform test.ok((select ms from perf where caso = 'Lista de conversas') < 50, 'Lista de conversas: até 50 ms no banco');
   perform test.ok((select ms from perf where caso = 'Marcar como lida') < 25, 'Marcar como lida: até 25 ms no banco');
-  perform test.ok((select ms from perf where caso = 'Convidado sem histórico anterior (grupo)') < 250, 'Convidado em grupo grande: até 250 ms no banco');
+  perform test.ok((select ms from perf where caso = 'Convidado com limite de entrada (grupo)') < 25, 'Convidado em grupo grande (com limite): até 25 ms no banco');
+  perform test.ok((select linhas from perf where caso = 'Convidado com limite de entrada (grupo)') = (select linhas from perf where caso = 'Convidado sem limite (grupo, informativo)'),
+    'Convidado: o limite não muda o resultado (mesmas mensagens visíveis)');
 end $$;
 
 select count(*) || ' verificações de desempenho aprovadas' as resultado from test.results;
