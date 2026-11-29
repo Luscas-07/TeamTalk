@@ -24,6 +24,7 @@ const cache = new Map<string, Entry>();
 const starts = new Map<string, Promise<string | null>>();
 const inflight = new Map<string, { at: number; promise: Promise<Message[]> }>();
 let owner: string | null = null;
+let generation = 0; // Invalida resultados de requisições antigas após perda de acesso.
 
 /** Garante que o cache pertence ao usuário atual (descarta ao trocar). */
 export function setHistoryOwner(userId: string | null) {
@@ -33,6 +34,7 @@ export function setHistoryOwner(userId: string | null) {
 }
 
 export function clearHistory() {
+  generation += 1;
   cache.clear();
   inflight.clear();
   starts.clear();
@@ -82,10 +84,11 @@ export function loadHistory(
   const done = cache.get(conversationId);
   if (opts?.fresh && done && Date.now() - done.at < FRESH_MS) return Promise.resolve(done.rows);
   const forOwner = owner;
+  const forGeneration = generation;
   const promise = historyBound(api, conversationId, !!opts?.bounded)
     .then((after) => api.listMessages(conversationId, { limit: FIRST_PAGE, after }))
     .then((rows) => {
-      if (owner === forOwner) cache.set(conversationId, { rows, at: Date.now() });
+      if (owner === forOwner && generation === forGeneration) cache.set(conversationId, { rows, at: Date.now() });
       return rows;
     })
     .finally(() => {
