@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { PreferencesProvider } from "./PreferencesProvider";
 import { ToastProvider } from "./ToastProvider";
 import { SessionProvider } from "./SessionProvider";
+import { InstallProvider } from "../pwa/InstallProvider";
 
 function ServiceWorkerRegistration() {
   useEffect(() => {
@@ -16,7 +17,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   return (
     <PreferencesProvider>
       <ToastProvider>
-        <SessionProvider>{children}</SessionProvider>
+        <InstallProvider><SessionProvider>{children}</SessionProvider></InstallProvider>
       </ToastProvider>
       <ServiceWorkerRegistration />
     </PreferencesProvider>

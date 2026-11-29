@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Lock, Mail, ShieldCheck, Languages } from "lucide-react";
+import Link from "next/link";
+import { Download, Eye, EyeOff, Lock, Mail, ShieldCheck, Languages } from "lucide-react";
 import { ApiError } from "@/lib/data";
 import { config } from "@/lib/config";
 import { DEMO_ACCOUNTS } from "@/lib/data/demo-api";
@@ -147,7 +148,11 @@ function LoginForm() {
               </form>
             )}
 
-            <p className="mt-8 flex items-center justify-center gap-1.5 text-center text-xs text-muted">
+            <Link href="/instalar" className="mt-5 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-brand-700 hover:bg-hover">
+              <Download className="size-4" />
+              {locale === "en" ? "Install TeamTalk on your device" : "Instalar TeamTalk no dispositivo"}
+            </Link>
+            <p className="mt-6 flex items-center justify-center gap-1.5 text-center text-xs text-muted">
               <ShieldCheck className="size-3.5" aria-hidden /> {t.login.auditNotice}
             </p>
           </div>

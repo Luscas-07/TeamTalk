@@ -1,4 +1,4 @@
-# CI do TeamTalk (Issue #5). Roda em Pull Requests para a main.
+# CI do TeamTalk (Issue #5). Roda também em PRs encadeados (branches de recursos).
 # - Sem segredos e sem acesso a Supabase/Vercel reais.
 # - Sem pull_request_target; permissões mínimas.
 # - O banco usado nos testes é um PostgreSQL descartável do próprio runner,
@@ -9,7 +9,6 @@ on:
   push:
     branches: [feat/issue-6-app-mvp]
   pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
