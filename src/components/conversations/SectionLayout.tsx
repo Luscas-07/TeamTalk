@@ -1,0 +1,44 @@
+"use client";
+import { usePathname } from "next/navigation";
+import { MessagesSquare } from "lucide-react";
+import type { ConversationType } from "@/lib/data";
+import { cn } from "@/lib/utils";
+import { ConversationListPane } from "./ConversationList";
+import { useT } from "../providers/PreferencesProvider";
+import { LogoMark } from "../brand/Logo";
+
+const BASE: Record<ConversationType, string> = { direct: "/conversas", group: "/grupos", channel: "/canais" };
+
+/**
+ * Layout das seções de conversa. Desktop: lista + área principal lado a lado.
+ * Mobile: lista em tela cheia; ao abrir uma conversa, o chat ocupa a tela.
+ */
+export function SectionLayout({ kind, children }: { kind: ConversationType; children: React.ReactNode }) {
+  const path = usePathname();
+  const detail = path !== BASE[kind];
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      <div className={cn("relative min-h-0 w-full border-line md:flex md:w-[360px] md:shrink-0 md:flex-col md:border-r lg:w-[400px]", detail ? "hidden" : "flex flex-col")}>
+        <ConversationListPane kind={kind} />
+      </div>
+      <div className={cn("min-h-0 min-w-0 flex-1 flex-col", detail ? "flex" : "hidden md:flex")}>{children}</div>
+    </div>
+  );
+}
+
+export function EmptyMain() {
+  const t = useT();
+  return (
+    <div className="tt-chat-pattern hidden h-full flex-col items-center justify-center gap-4 p-8 text-center md:flex">
+      <div className="relative">
+        <LogoMark size={88} />
+        <MessagesSquare className="absolute -bottom-2 -right-3 size-9 rounded-xl bg-surface p-1.5 text-brand-600 shadow-soft" aria-hidden />
+      </div>
+      <div>
+        <h2 className="text-xl font-bold">{t.list.selectConversation}</h2>
+        <p className="mt-1 max-w-sm text-sm text-muted">{t.list.selectConversationBody}</p>
+      </div>
+      <p className="mt-6 text-xs text-muted">{t.login.auditNotice}</p>
+    </div>
+  );
+}
