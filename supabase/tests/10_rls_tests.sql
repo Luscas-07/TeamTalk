@@ -92,49 +92,49 @@ end $$;
 -- Novo requisito: senha provisória deve ser trocada antes de acessar o chat.
 -- Testa concessão de uso único e consumo atômico na alteração de Auth.
 -- ---------------------------------------------------------------------------
-do $ begin
+do $first$ begin
   perform test.ok((select count(*) from public.profiles where password_change_required) = 3,
     'Primeiro acesso: todos os usuários cadastrados pelo Admin precisam trocar senha');
-end $;
+end $first$;
 
 call test.login('bruno');
-do $ begin
+do $first$ begin
   perform test.ok(not public.password_ready(), 'Primeiro acesso: Bruno permanece bloqueado antes da troca');
   perform test.fails(format('select public.start_direct_conversation(%L)', test.id('carla')),
     'Primeiro acesso: não inicia conversa com senha provisória');
   perform test.ok((select count(*) from public.list_my_conversations()) = 0,
     'Primeiro acesso: lista de conversas não vaza dados');
   perform public.grant_initial_password_change();
-end $;
+end $first$;
 call test.logout();
 update auth.users set encrypted_password = 'h1-rotated' where email = 'bruno@teamtalk.test';
-do $ begin
+do $first$ begin
   perform test.ok((select not password_change_required from public.profiles where id = test.id('bruno')),
     'Primeiro acesso: senha pessoal habilita o usuário');
   perform test.ok(not exists (select 1 from public.password_change_grants where user_id = test.id('bruno')),
     'Primeiro acesso: autorização é de uso único');
-end $;
+end $first$;
 
 call test.login('carla');
-do $ begin
+do $first$ begin
   perform public.grant_initial_password_change();
-end $;
+end $first$;
 call test.logout();
 update auth.users set encrypted_password = 'h2-rotated' where email = 'carla@teamtalk.test';
 
 call test.login('gil');
-do $ begin
+do $first$ begin
   perform public.grant_initial_password_change();
-end $;
+end $first$;
 call test.logout();
 update auth.users set encrypted_password = 'h3-rotated' where email = 'gil@consultoria.test';
 
-do $ begin
+do $first$ begin
   perform test.ok((select count(*) from public.profiles where password_change_required) = 0,
     'Primeiro acesso: usuários habilitados somente após a troca');
   perform test.ok((select count(*) from audit.admin_actions where action = 'first_password_changed') = 3,
     'Auditoria: três trocas iniciais de senha registradas');
-end $;
+end $first$;
 
 -- ---------------------------------------------------------------------------
 -- Acesso anônimo
