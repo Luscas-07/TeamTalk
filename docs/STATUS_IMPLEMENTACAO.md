@@ -84,3 +84,20 @@
 - ⏳ RF-016 push com app fechado (VAPID + tabela de assinaturas + função de envio).
 - ⏳ Indicadores de entrega/leitura: **propostos**, não implementados (só "enviando / enviada / não enviada").
 - ⏳ Medições de desempenho (RNF-008, RNF-012) e testes em dispositivos reais.
+
+## 7. Refatoração UX/UI e gestão administrativa (branch `feat/ux-admin-contextual`, 28/11/2026)
+
+| Item | Situação | Onde |
+| --- | --- | --- |
+| Conversas vazias com atalho "Cadastrar colaborador" (só Admin) | ✅ | `ConversationListPane`, `/conversas/nova` |
+| Cadastro com retorno e "Iniciar conversa com …" | ✅ | `/admin/usuarios/novo?voltar=…&iniciar=1` |
+| Nova conversa: voltar, busca, "nenhum colaborador" × "sem resultado", sem conversar consigo mesmo | ✅ | `/conversas/nova` |
+| Criar grupo/canal na própria seção | ✅ | `/grupos/novo`, `/canais/novo` |
+| Detalhes com editar, participantes, arquivar/reativar, atalho de auditoria e alterações recentes | ✅ (🟡 depende da migração 0009 no Supabase) | `/…/[id]/detalhes` |
+| Menu de 3 pontos no cabeçalho (Admin), acessível por teclado | ✅ | `ActionMenu` |
+| Canal com publicação restrita ao Administrador | ✅ (🟡 migração 0009) | RLS `can_post` |
+| Arquivamento no lugar de exclusão (preserva auditoria) | ✅ (🟡 migração 0009) | RPC `set_conversation_archived` |
+| Confirmação antes de remover participante e arquivar | ✅ | `ConfirmDialog` |
+| 320 px sem rolagem horizontal | ✅ testado em 16 telas | — |
+
+**Testes desta etapa:** 79 + 29 verificações de banco (RLS/auditoria/primeiro acesso/gestão), lint, tipos, unitários, build e 20 fluxos de interface automatizados (375 px e 320 px). Decisões e pendências: [DECISOES_PENDENTES_UX.md](DECISOES_PENDENTES_UX.md).

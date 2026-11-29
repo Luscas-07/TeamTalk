@@ -25,7 +25,7 @@ export function Page({
             width === "xl" && "max-w-6xl",
           )}
         >
-          <PageHeader title={title} subtitle={subtitle} icon={icon} actions={actions} />
+          <PageHeader title={title} subtitle={subtitle} icon={icon} actions={actions} backHref={backHref} />
           {subtitle && <p className="mb-4 text-sm text-muted md:hidden">{subtitle}</p>}
           {children}
         </div>

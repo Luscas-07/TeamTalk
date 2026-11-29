@@ -2,9 +2,9 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Ban, Bell, Hash, MessageSquarePlus, Paperclip, Search, Users, X } from "lucide-react";
+import { Archive, Ban, Bell, ChevronDown, Hash, Megaphone, MessageSquarePlus, Paperclip, Plus, Search, UserPlus, Users, X } from "lucide-react";
 import type { ConversationSummary, ConversationType } from "@/lib/data";
-import { cn, formatListTime } from "@/lib/utils";
+import { cn, formatListTime, sectionBase } from "@/lib/utils";
 import { conversationHref, useChat } from "../providers/ChatProvider";
 import { usePrefs } from "../providers/PreferencesProvider";
 import { useSession } from "../providers/SessionProvider";
@@ -71,6 +71,14 @@ export function ConversationItem({ c, active }: { c: ConversationSummary; active
             <span className="flex min-w-0 items-center gap-1.5">
               <span className={cn("truncate text-[15px]", c.unread_count ? "font-bold" : "font-semibold")}>{title}</span>
               {c.type === "direct" && c.other_user_role === "guest" && <RoleBadge role="guest" className="shrink-0 !px-1.5 !text-[10px]" />}
+              {c.archived_at && (
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-hover px-1.5 py-0.5 text-[10px] font-semibold uppercase text-muted">
+                  <Archive className="size-3" aria-hidden /> {t.common.archived}
+                </span>
+              )}
+              {!c.archived_at && c.posting_policy === "admins" && (
+                <Megaphone className="size-3.5 shrink-0 text-muted" aria-label={t.list.adminsOnly} />
+              )}
             </span>
             <span className={cn("shrink-0 text-xs", c.unread_count ? "font-semibold text-brand-700 dark:text-brand-300" : "text-muted")}>
               {formatListTime(c.last_message_at ?? c.created_at, locale, t.common.yesterday)}
@@ -95,30 +103,62 @@ const META: Record<ConversationType, { icon: typeof Users }> = {
   channel: { icon: Hash },
 };
 
+/** Ação principal contextual de cada seção, conforme o perfil. */
+function usePrimaryAction(kind: ConversationType) {
+  const { t } = usePrefs();
+  const { profile, guestPerms } = useSession();
+  const isAdmin = profile?.role === "admin";
+  if (kind === "direct") {
+    const canStart = profile?.role !== "guest" || !!guestPerms?.can_start_direct;
+    return canStart ? { href: "/conversas/nova", label: t.list.newConversation, icon: MessageSquarePlus } : null;
+  }
+  if (!isAdmin) return null;
+  return kind === "group"
+    ? { href: "/grupos/novo", label: t.list.createGroup, icon: Plus }
+    : { href: "/canais/novo", label: t.list.createChannel, icon: Plus };
+}
+
 export function ConversationListPane({ kind }: { kind: ConversationType }) {
   const { t } = usePrefs();
-  const { conversations, listStatus, reload } = useChat();
-  const { profile, guestPerms } = useSession();
+  const { conversations, listStatus, reload, people } = useChat();
+  const { profile } = useSession();
   const path = usePathname();
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
-  const canStart = profile?.role !== "guest" || !!guestPerms?.can_start_direct;
+  const [showArchived, setShowArchived] = useState(false);
+  const primary = usePrimaryAction(kind);
+  const isAdmin = profile?.role === "admin";
+  const othersCount = [...people.keys()].filter((id) => id !== profile?.id).length;
 
-  const list = useMemo(() => {
+  const { active, archived } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return conversations
+    const all = conversations
       .filter((c) => c.type === kind)
       .filter((c) => !q || conversationTitle(c).toLowerCase().includes(q) || (c.last_message_body ?? "").toLowerCase().includes(q));
+    return { active: all.filter((c) => !c.archived_at), archived: all.filter((c) => c.archived_at) };
   }, [conversations, kind, query]);
 
   const title = kind === "direct" ? t.nav.conversations : kind === "group" ? t.nav.groups : t.nav.channels;
   const Icon = META[kind].icon;
-  const empty =
-    kind === "direct"
-      ? { title: t.list.emptyDirectTitle, body: t.list.emptyDirectBody }
-      : kind === "group"
-        ? { title: t.list.emptyGroupsTitle, body: t.list.emptyGroupsBody }
-        : { title: t.list.emptyChannelsTitle, body: t.list.emptyChannelsBody };
+
+  // Estado vazio específico por seção e perfil.
+  const empty = (() => {
+    if (kind === "direct") {
+      if (isAdmin && othersCount === 0) {
+        return {
+          icon: <UserPlus className="size-7" />,
+          title: t.list.emptyDirectAdminTitle,
+          body: t.list.emptyDirectAdminBody,
+          action: { href: "/admin/usuarios/novo?voltar=%2Fconversas%2Fnova&iniciar=1", label: t.list.registerCollaborator, icon: UserPlus },
+        };
+      }
+      return { icon: <Icon className="size-7" />, title: t.list.emptyDirectTitle, body: t.list.emptyDirectBody, action: primary };
+    }
+    if (kind === "group") {
+      return { icon: <Icon className="size-7" />, title: t.list.emptyGroupsTitle, body: isAdmin ? t.list.emptyGroupsAdminBody : t.list.emptyGroupsBody, action: primary };
+    }
+    return { icon: <Icon className="size-7" />, title: t.list.emptyChannelsTitle, body: isAdmin ? t.list.emptyChannelsAdminBody : t.list.emptyChannelsBody, action: primary };
+  })();
 
   const searchBox = (
     <div className="relative">
@@ -132,12 +172,14 @@ export function ConversationListPane({ kind }: { kind: ConversationType }) {
         className="h-10 w-full rounded-full border border-transparent bg-hover pl-9 pr-9 text-sm text-fg placeholder:text-muted focus:border-brand-600 focus:bg-surface focus:outline-none"
       />
       {query && (
-        <button onClick={() => setQuery("")} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted hover:bg-line" aria-label={t.common.close}>
+        <button onClick={() => setQuery("")} className="absolute right-1 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-muted hover:bg-line" aria-label={t.newChat.clearSearch}>
           <X className="size-4" />
         </button>
       )}
     </div>
   );
+
+  const nothing = active.length === 0 && archived.length === 0;
 
   return (
     <section aria-label={title} className="flex h-full min-h-0 flex-col bg-surface">
@@ -145,17 +187,17 @@ export function ConversationListPane({ kind }: { kind: ConversationType }) {
         title={kind === "direct" ? <Logo size={30} tone="inverse" /> : title}
         actions={
           <>
-          <Link href="/notificacoes" aria-label={t.nav.notifications} className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15">
-            <Bell className="size-[22px]" />
-          </Link>
-          <button
-            onClick={() => setSearchOpen((v) => !v)}
-            aria-label={t.common.search}
-            aria-expanded={searchOpen}
-            className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15"
-          >
-            <Search className="size-[22px]" />
-          </button>
+            <Link href="/notificacoes" aria-label={t.nav.notifications} className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15">
+              <Bell className="size-[22px]" />
+            </Link>
+            <button
+              onClick={() => setSearchOpen((v) => !v)}
+              aria-label={t.common.search}
+              aria-expanded={searchOpen}
+              className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15"
+            >
+              <Search className="size-[22px]" />
+            </button>
           </>
         }
       >
@@ -163,11 +205,15 @@ export function ConversationListPane({ kind }: { kind: ConversationType }) {
       </AppBar>
 
       <div className="hidden border-b border-line px-4 pb-3 pt-5 md:block">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <h1 className="text-xl font-bold tracking-tight">{title}</h1>
-          {kind === "direct" && canStart && (
-            <Link href="/conversas/nova" className="inline-flex size-10 items-center justify-center rounded-full text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-900/30" aria-label={t.list.newConversation} title={t.list.newConversation}>
-              <MessageSquarePlus className="size-[22px]" />
+          {primary && (
+            <Link
+              href={primary.href}
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-700 px-3.5 text-sm font-semibold text-white shadow-soft transition hover:bg-brand-800"
+            >
+              <primary.icon className="size-4" aria-hidden />
+              {primary.label}
             </Link>
           )}
         </div>
@@ -177,38 +223,67 @@ export function ConversationListPane({ kind }: { kind: ConversationType }) {
       <div className="tt-scroll relative min-h-0 flex-1 overflow-y-auto">
         {listStatus === "loading" && <ListSkeleton />}
         {listStatus === "error" && <ErrorState onRetry={() => void reload()} />}
-        {listStatus === "ready" && list.length === 0 && (
+        {listStatus === "ready" && nothing && (
           query ? (
-            <EmptyState icon={<Search className="size-7" />} title={t.list.noResults} />
+            <EmptyState
+              icon={<Search className="size-7" />}
+              title={t.newChat.noResults(query)}
+              action={<Button variant="outline" size="sm" onClick={() => setQuery("")}>{t.newChat.clearSearch}</Button>}
+            />
           ) : (
             <EmptyState
-              icon={<Icon className="size-7" />}
+              icon={empty.icon}
               title={empty.title}
               body={empty.body}
               action={
-                kind === "direct" && canStart ? (
-                  <Link href="/conversas/nova"><Button size="sm" icon={<MessageSquarePlus className="size-4" />}>{t.list.newConversation}</Button></Link>
+                empty.action ? (
+                  <Link href={empty.action.href}>
+                    <Button icon={<empty.action.icon className="size-4" />}>{empty.action.label}</Button>
+                  </Link>
                 ) : undefined
               }
             />
           )
         )}
-        {listStatus === "ready" && list.length > 0 && (
-          <ul className="pb-24 md:pb-4">
-            {list.map((c) => (
-              <ConversationItem key={c.id} c={c} active={path.endsWith(c.id)} />
-            ))}
-          </ul>
+        {listStatus === "ready" && !nothing && (
+          <div className="pb-24 md:pb-4">
+            <ul>
+              {active.map((c) => (
+                <ConversationItem key={c.id} c={c} active={path.startsWith(`${sectionBase(c.type)}/${c.id}`)} />
+              ))}
+            </ul>
+            {archived.length > 0 && (
+              <div className="mt-2 border-t border-line">
+                <button
+                  type="button"
+                  aria-expanded={showArchived}
+                  onClick={() => setShowArchived((v) => !v)}
+                  className="flex min-h-12 w-full items-center gap-2 px-4 text-sm font-semibold text-muted hover:bg-hover"
+                >
+                  <Archive className="size-4" aria-hidden />
+                  <span className="flex-1 text-left">{t.list.archivedSection(archived.length)}</span>
+                  <ChevronDown className={cn("size-4 transition-transform", showArchived && "rotate-180")} aria-hidden />
+                </button>
+                {showArchived && (
+                  <ul className="opacity-90">
+                    {archived.map((c) => (
+                      <ConversationItem key={c.id} c={c} active={path.startsWith(`${sectionBase(c.type)}/${c.id}`)} />
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
         )}
       </div>
 
-      {kind === "direct" && canStart && (
+      {primary && !(listStatus === "ready" && nothing) && (
         <Link
-          href="/conversas/nova"
-          aria-label={t.list.newConversation}
+          href={primary.href}
+          aria-label={primary.label}
           className="absolute bottom-5 right-4 z-10 inline-flex size-14 items-center justify-center rounded-2xl bg-brand-600 text-white shadow-pop transition hover:bg-brand-700 active:scale-95 md:hidden"
         >
-          <MessageSquarePlus className="size-6" />
+          <primary.icon className="size-6" aria-hidden />
         </Link>
       )}
     </section>
