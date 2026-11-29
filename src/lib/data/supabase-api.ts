@@ -56,6 +56,14 @@ export class SupabaseApi implements TeamTalkApi {
     }
   }
 
+  async completeFirstLogin(password: string) {
+    if (password.length < 12) throw new ApiError("A senha deve ter pelo menos 12 caracteres", "validation");
+    const { error: grantError } = await this.sb.rpc("grant_initial_password_change");
+    if (grantError) throw toApiError(grantError);
+    const { error } = await this.sb.auth.updateUser({ password });
+    if (error) throw toApiError(error);
+  }
+
   async signOut() {
     await this.sb.auth.signOut();
   }

@@ -247,6 +247,10 @@ export class DemoApi implements TeamTalkApi {
   async currentUserId() {
     return this.me();
   }
+  async completeFirstLogin(_password: string) {
+    throw new ApiError("Not available in demo mode", "forbidden");
+  }
+
   async getMyProfile() {
     const id = this.me();
     return this.store.profiles.find((p) => p.id === id) ?? null;

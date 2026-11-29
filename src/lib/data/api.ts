@@ -18,6 +18,7 @@ export interface TeamTalkApi {
   signIn(email: string, password: string): Promise<void>;
   signOut(): Promise<void>;
   currentUserId(): Promise<string | null>;
+  completeFirstLogin(password: string): Promise<void>;
   getMyProfile(): Promise<Profile | null>;
   getMyGuestPermissions(): Promise<GuestPermissions | null>;
   acceptTerms(version: string): Promise<void>;

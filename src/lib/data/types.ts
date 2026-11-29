@@ -11,6 +11,8 @@ export interface Profile {
   locale: Locale;
   terms_version: string | null;
   terms_accepted_at: string | null;
+  /** First login with administrator-issued temporary password must rotate it. */
+  password_change_required?: boolean;
   created_at: string;
 }
 

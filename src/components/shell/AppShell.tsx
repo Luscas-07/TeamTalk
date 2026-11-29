@@ -45,12 +45,17 @@ function Gate({ children }: { children: React.ReactNode }) {
   const { status, profile, refresh, signOut } = useSession();
   const t = useT();
   const router = useRouter();
+  const pathname = usePathname();
+  const needsPassword = status === "ready" && !!profile?.password_change_required;
   const needsTerms = status === "ready" && profile?.role !== "admin" && !profile?.terms_accepted_at;
 
   useEffect(() => {
     if (status === "anonymous") router.replace("/login");
-    else if (needsTerms) router.replace("/termos");
-  }, [status, needsTerms, router]);
+    else if (needsPassword && pathname !== "/primeiro-acesso") router.replace("/primeiro-acesso");
+    else if (!needsPassword && pathname === "/primeiro-acesso" && status === "ready")
+      router.replace(needsTerms ? "/termos" : "/conversas");
+    else if (!needsPassword && needsTerms && pathname !== "/termos") router.replace("/termos");
+  }, [status, needsPassword, needsTerms, pathname, router]);
 
   if (status === "error") return <div className="flex h-dvh items-center justify-center"><ErrorState onRetry={() => void refresh()} /></div>;
   if (status === "no-profile") {
@@ -64,7 +69,9 @@ function Gate({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  if (status !== "ready" || needsTerms) return <Splash />;
+  if (status !== "ready" || (needsPassword && pathname !== "/primeiro-acesso") ||
+      (!needsPassword && (needsTerms || pathname === "/primeiro-acesso"))) return <Splash />;
+  if (needsPassword) return <>{children}</>;
   return (
     <ChatProvider>
       <Frame>{children}</Frame>

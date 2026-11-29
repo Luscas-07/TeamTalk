@@ -33,9 +33,10 @@ function Terms() {
 
   useEffect(() => {
     if (status === "anonymous") router.replace("/login");
-  }, [status, router]);
+    else if (status === "ready" && profile?.password_change_required) router.replace("/primeiro-acesso");
+  }, [status, profile?.password_change_required, router]);
 
-  if (status !== "ready" || !profile) return <Splash />;
+  if (status !== "ready" || !profile || profile.password_change_required) return <Splash />;
 
   const accepted = !!profile.terms_accepted_at;
   const mustAccept = profile.role !== "admin" && !accepted;

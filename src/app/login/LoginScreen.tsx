@@ -31,8 +31,8 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (session.status === "ready") router.replace("/conversas");
-  }, [session.status, router]);
+    if (session.status === "ready") router.replace(session.profile?.password_change_required ? "/primeiro-acesso" : "/conversas");
+  }, [session.status, session.profile?.password_change_required, router]);
 
   const submit = async (e?: React.FormEvent, demoEmail?: string) => {
     e?.preventDefault();
