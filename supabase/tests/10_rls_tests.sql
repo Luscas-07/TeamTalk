@@ -220,6 +220,8 @@ do $$ begin
     'RF-014: mensagem apagada deixa de exibir o conteúdo');
   perform test.fails('select * from audit.message_events', 'RF-018: Colaborador não acessa o schema de auditoria');
   perform test.fails('select * from public.audit_search()', 'RF-018: Colaborador não executa a consulta de auditoria');
+  perform test.fails($q$select * from public.audit_deleted_message('11111111-1111-1111-1111-111111111111')$q$,
+    'RF-018: Colaborador não pode revelar mensagem apagada pelo atalho');
 end $$;
 call test.logout();
 
@@ -233,6 +235,12 @@ begin
   perform test.ok((select body from public.audit_search(p_only_deleted => true) limit 1) = 'Olá Carla, segue a pauta.',
     'RN-009: mensagem apagada preserva o conteúdo original na auditoria');
   perform test.ok((select count(*) from public.audit_access_log() where action = 'search') = 2, 'RNF-004: cada consulta à auditoria é registrada');
+  perform test.ok((select body from public.audit_deleted_message('11111111-1111-1111-1111-111111111111')) = 'Olá Carla, segue a pauta.',
+    'Atalho administrativo: mensagem apagada revela apenas o conteúdo original auditado');
+  perform test.ok((select count(*) from public.audit_deleted_message('22222222-2222-2222-2222-222222222222')) = 0,
+    'Atalho administrativo: mensagem não apagada não revela conteúdo');
+  perform test.ok((select count(*) from public.audit_access_log() where action = 'view_deleted_message') = 2,
+    'Atalho administrativo: cada consulta e tentativa de consulta têm registro de acesso');
   perform test.ok((select filters ->> 'conversation' from public.audit_access_log() where action = 'search' order by id limit 1) = test.id('dm_bc')::text,
     'RNF-004: o registro guarda quais filtros foram consultados');
   perform test.ok((select ok from public.audit_verify_integrity()), 'Integridade: cadeia de hashes válida');

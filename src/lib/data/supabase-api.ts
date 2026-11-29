@@ -320,6 +320,11 @@ export class SupabaseApi implements TeamTalkApi {
     ) as AuditRecord[];
   }
 
+  async auditDeletedMessage(messageId: string): Promise<AuditRecord | null> {
+    const rows = unwrap(await this.sb.rpc("audit_deleted_message", { p_message: messageId })) as AuditRecord[];
+    return rows[0] ?? null;
+  }
+
   async auditConversations() {
     return unwrap(await this.sb.rpc("audit_list_conversations")) as { id: string; type: string; name: string | null }[];
   }

@@ -52,6 +52,8 @@ export interface TeamTalkApi {
 
   // Auditoria (cada chamada é registrada no servidor)
   auditSearch(filters: AuditFilters): Promise<AuditRecord[]>;
+  /** View one deleted message through an admin-only, logged audit RPC. */
+  auditDeletedMessage(messageId: string): Promise<AuditRecord | null>;
   auditConversations(): Promise<{ id: string; type: string; name: string | null }[]>;
   auditAccessLog(limit?: number): Promise<AuditAccessEntry[]>;
   auditAttachmentUrl(eventId: number): Promise<string>;

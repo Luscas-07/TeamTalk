@@ -622,6 +622,32 @@ export class DemoApi implements TeamTalkApi {
     return page;
   }
 
+  async auditDeletedMessage(messageId: string): Promise<AuditRecord | null> {
+    this.requireAdmin();
+    const created = this.store.audit.find((event) => event.message.id === messageId && event.event === "created");
+    const deleted = this.store.audit.find((event) => event.message.id === messageId && event.event === "deleted");
+    const result: AuditRecord | null = created && deleted ? {
+      event_id: created.id,
+      message_id: messageId,
+      conversation_id: created.message.conversation_id,
+      conversation_type: created.conversation_type,
+      conversation_name: created.conversation_name ?? this.directName(created.message.conversation_id),
+      sender_id: created.message.sender_id,
+      sender_name: created.sender_name,
+      sender_email: created.sender_email,
+      body: created.message.body,
+      attachment_name: created.message.attachment_name,
+      attachment_size: created.message.attachment_size,
+      attachment_mime: created.message.attachment_mime,
+      has_attachment: !!created.message.attachment_path,
+      message_created_at: created.message.created_at,
+      deleted_at: deleted.occurred_at,
+      hash: created.hash,
+    } : null;
+    this.logAccess("view_deleted_message", { message_id: messageId }, result ? 1 : 0);
+    return result;
+  }
+
   private directName(convId: string) {
     return this.store.members
       .filter((m) => m.conversation_id === convId)
