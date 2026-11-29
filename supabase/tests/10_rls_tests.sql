@@ -420,4 +420,80 @@ do $$ begin
 end $$;
 call test.logout();
 
+
+-- ---------------------------------------------------------------------------
+-- User lifecycle: disabling blocks RLS/RPC even with active JWT.
+-- Permanent delete only for an inactive user with no legal/business history.
+-- ---------------------------------------------------------------------------
+call test.as_service();
+do $lifecycle$ begin
+  perform public.set_user_active(test.id('admin'),test.id('carla'),false);
+  perform test.ok((select not is_active from public.profiles where id=test.id('carla')),
+    'Admin: desativação altera estado sem apagar perfil');
+  perform test.fails(format('select public.set_user_active(%L, %L, false)',
+    test.id('admin'),test.id('admin')), 'Admin: administrador nunca pode ser desativado');
+  perform test.fails(format('select public.set_user_active(%L, %L, false)',
+    test.id('bruno'),test.id('gil')), 'Admin: colaborador não desativa outros');
+end $lifecycle$;
+call test.logout();
+call test.login('carla');
+do $lifecycle$ begin
+  perform test.ok(public.my_role() IS NULL, 'Bloqueio: papel ausente para usuário desativado');
+  perform test.ok(not public.password_ready(), 'Bloqueio: senha válida não libera app');
+  perform test.ok((select count(*) from public.list_my_conversations())=0,
+    'Bloqueio: inbox não expõe histórico para desativado');
+  perform test.ok((select count(*) from public.messages)=0,
+    'Bloqueio: RLS impede leitura de mensagens');
+  perform test.fails('select public.grant_initial_password_change()',
+    'Bloqueio: não pode iniciar troca de senha');
+end $lifecycle$;
+call test.logout();
+call test.as_service();
+do $lifecycle$ begin
+  perform public.set_user_active(test.id('admin'),test.id('carla'),true);
+  perform test.ok((select is_active from public.profiles where id=test.id('carla')),
+    'Admin: reativação restaura estado e mantém dados');
+  perform public.set_user_active(test.id('admin'),test.id('bruno'),false);
+  perform test.fails(format('select public.grant_test_user_deletion(%L,%L)',
+    test.id('admin'),test.id('bruno')),
+    'Exclusão: conta com mensagens e auditoria não pode ser excluída');
+  perform public.set_user_active(test.id('admin'),test.id('bruno'),true);
+end $lifecycle$;
+call test.logout();
+
+insert into auth.users(email,encrypted_password,raw_app_meta_data,raw_user_meta_data)
+values('teste-remocao@teamtalk.test','hashtest',
+  jsonb_build_object('tt_role','collaborator','tt_created_by',test.id('admin')),
+  '{"full_name":"Pessoa de Teste"}');
+insert into test.ids select 'teste-remocao',id from auth.users
+where email='teste-remocao@teamtalk.test';
+
+call test.as_service();
+do $lifecycle$ begin
+  perform test.fails(format('select public.grant_test_user_deletion(%L,%L)',
+    test.id('admin'),test.id('teste-remocao')),
+    'Exclusão: conta ativa não recebe autorização');
+  perform public.set_user_active(test.id('admin'),test.id('teste-remocao'),false);
+end $lifecycle$;
+call test.logout();
+do $lifecycle$ begin
+  perform test.fails($q$delete from auth.users where email='teste-remocao@teamtalk.test'$q$,
+    'Exclusão: Auth não remove perfil sem autorização de uso único');
+end $lifecycle$;
+
+call test.as_service();
+do $lifecycle$ begin
+  perform public.grant_test_user_deletion(test.id('admin'),test.id('teste-remocao'));
+end $lifecycle$;
+call test.logout();
+delete from auth.users where email='teste-remocao@teamtalk.test';
+do $lifecycle$ begin
+  perform test.ok(not exists(select 1 from public.profiles where id=test.id('teste-remocao')),
+    'Exclusão: perfil de teste apagado junto ao Auth');
+  perform test.ok(exists(select 1 from audit.admin_actions
+                         where action='test_user_deleted'
+                         and target_user_id=test.id('teste-remocao')),
+    'Exclusão: registro de auditoria preservado');
+end $lifecycle$;
+
 select count(*) || ' verificações aprovadas' as resultado from test.results;
