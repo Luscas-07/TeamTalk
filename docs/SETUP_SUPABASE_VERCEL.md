@@ -10,6 +10,16 @@
    2. `supabase/migrations/20261127000002_audit.sql`
    3. `supabase/migrations/20261127000003_rpc.sql`
    4. `supabase/migrations/20261127000004_storage_realtime.sql`
+   5. `supabase/migrations/20261127000005_restrict_attachment_rpc.sql`
+   6. `supabase/migrations/20261127000006_provision_users_reliably.sql`
+   7. `supabase/migrations/20261127000007_provision_profile_after_auth_metadata.sql`
+   8. `supabase/migrations/20261127000008_first_login_password_rotation.sql`
+   9. `supabase/migrations/20261127000009_user_lifecycle.sql`
+   10. `supabase/migrations/20261127000010_deleted_message_quick_audit.sql`
+   11. `supabase/migrations/20261128000009_conversation_management.sql`
+   12. `supabase/migrations/20261128000010_block_inactive_message_deletion.sql`
+
+   Antes de instalar em um projeto que já possua tabelas antigas do TeamTalk, avalie a migração de arquivamento `20261126000000_archive_legacy_backend.sql`; ela é específica para bases legadas. **Em projetos já migrados, não reaplique scripts manualmente**: consulte o histórico de migrations no Supabase.
 
    Alternativa: integração GitHub do Supabase (Branching), que aplica `supabase/migrations` a partir do repositório.
 3. **Authentication → Sign In / Providers → Email**:
