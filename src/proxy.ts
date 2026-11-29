@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 
-const PUBLIC_PATHS = ["/login", "/offline.html", "/manifest.webmanifest", "/sw.js"];
+const PUBLIC_PATHS = ["/login", "/instalar", "/offline.html", "/manifest.webmanifest", "/sw.js"];
 
 /**
  * Renova a sessão do Supabase (cookies) e faz a checagem otimista de
