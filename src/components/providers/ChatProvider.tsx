@@ -59,6 +59,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         api.listConversations(),
         api.listProfiles().then((rows) => rows.filter((p) => p.is_active !== false)),
       ]);
+      // Remoção de participação revoga imediatamente as cópias locais de mensagens.
+      const allowedIds = new Set(list.map((c) => c.id));
+      if (convRef.current.some((c) => !allowedIds.has(c.id))) clearHistory();
+      convRef.current = list;
       setConversations(list);
       setPeople(new Map(ppl.map((p) => [p.id, p])));
       setListStatus("ready");
