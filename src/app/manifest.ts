@@ -11,7 +11,10 @@ export default function manifest(): MetadataRoute.Manifest {
     display: "standalone",
     orientation: "portrait",
     background_color: "#f5f6f8",
-    theme_color: "#ee4d2d",
+    // Android pinta a barra de navegação (rodapé) do app instalado com esta cor:
+    // usa a mesma superfície da barra inferior do TeamTalk. O topo é ajustado
+    // em tempo real pelo <meta name="theme-color"> (ver src/lib/system-bars.ts).
+    theme_color: "#ffffff",
     lang: "pt-BR",
     categories: ["business", "productivity"],
     icons: [
