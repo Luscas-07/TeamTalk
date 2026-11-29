@@ -5,6 +5,7 @@ import type { ConversationSummary, Message, Profile, RealtimeStatus } from "@/li
 import { useSession } from "./SessionProvider";
 import { useT } from "./PreferencesProvider";
 import { useToast } from "./ToastProvider";
+import { clearHistory, patchHistory, setHistoryOwner } from "@/lib/data/history-cache";
 
 type Listener = (m: Message, kind: "insert" | "update" | "resync") => void;
 
@@ -42,6 +43,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const peopleRef = useRef(people);
   const wasOffline = useRef(false);
 
+  // Histórico em cache pertence ao usuário atual.
+  setHistoryOwner(profile?.id ?? null);
+
   useEffect(() => {
     convRef.current = conversations;
   }, [conversations]);
@@ -55,6 +59,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         api.listConversations(),
         api.listProfiles().then((rows) => rows.filter((p) => p.is_active !== false)),
       ]);
+      // Remoção de participação revoga imediatamente as cópias locais de mensagens.
+      const allowedIds = new Set(list.map((c) => c.id));
+      if (convRef.current.some((c) => !allowedIds.has(c.id))) clearHistory();
+      convRef.current = list;
       setConversations(list);
       setPeople(new Map(ppl.map((p) => [p.id, p])));
       setListStatus("ready");
@@ -83,6 +91,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
   const handleMessage = useCallback(
     (m: Message, kind: "insert" | "update") => {
+      patchHistory(m, kind);
       listeners.current.forEach((fn) => fn(m, kind));
       const conv = convRef.current.find((c) => c.id === m.conversation_id);
       if (!conv) {
@@ -131,7 +140,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const unsubscribe = api.subscribe({
       onMessage: handleMessage,
-      onMembershipChange: () => void reload(),
+      onMembershipChange: () => {
+        clearHistory();
+        void reload();
+      },
       onStatus: (s) => {
         setRealtime(s);
         if (s === "offline") wasOffline.current = true;
@@ -139,6 +151,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
           wasOffline.current = false;
           // Recupera o que chegou durante a queda de conexão.
           void reload();
+          clearHistory();
           listeners.current.forEach((fn) => fn({} as Message, "resync"));
           toast.show({ tone: "success", title: t.common.reconnected });
         }

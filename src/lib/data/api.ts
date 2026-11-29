@@ -29,7 +29,10 @@ export interface TeamTalkApi {
   listConversations(): Promise<ConversationSummary[]>;
   listMembers(conversationId: string): Promise<Member[]>;
   startDirect(otherUserId: string): Promise<string>;
-  listMessages(conversationId: string, opts?: { before?: string; limit?: number }): Promise<Message[]>;
+  /** `after`: limite inferior (inclusive) — usado para não varrer histórico invisível (RN-005). */
+  listMessages(conversationId: string, opts?: { before?: string; after?: string; limit?: number }): Promise<Message[]>;
+  /** Data de entrada do usuário atual na conversa (null se não participa). */
+  getMembershipStart(conversationId: string): Promise<string | null>;
   sendMessage(input: SendMessageInput): Promise<Message>;
   deleteMessage(messageId: string): Promise<void>;
   markRead(conversationId: string): Promise<void>;

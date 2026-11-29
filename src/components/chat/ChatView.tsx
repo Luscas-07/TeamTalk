@@ -2,13 +2,14 @@
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, ArchiveRestore, ArrowLeft, Eye, FileSearch, FileText, Info, Lock, Megaphone, MessageCircleOff, Pencil, ShieldCheck, UserPlus } from "lucide-react";
+import { cachedHistory, FIRST_PAGE, getHistoryGeneration, historyBound, loadHistory, needsHistoryBound, rememberHistory } from "@/lib/data/history-cache";
 import { ApiError, type AuditRecord, type ConversationType, type Message } from "@/lib/data";
-import { formatBytes, formatDateTime, formatDayLabel, newId, openAsyncUrl } from "@/lib/utils";
+import { formatBytes, formatDateTime, newId, openAsyncUrl } from "@/lib/utils";
 import { useChat } from "../providers/ChatProvider";
 import { usePrefs } from "../providers/PreferencesProvider";
 import { useSession } from "../providers/SessionProvider";
 import { useToast } from "../providers/ToastProvider";
-import { Avatar, EmptyState, ErrorState, Spinner } from "../ui/Display";
+import { EmptyState, ErrorState, Spinner } from "../ui/Display";
 import { ActionMenu } from "../ui/ActionMenu";
 import { ConfirmDialog } from "../ui/ConfirmDialog";
 import { Button } from "../ui/Button";
@@ -16,9 +17,10 @@ import { Modal } from "../ui/Modal";
 import { conversationTitle } from "../conversations/ConversationList";
 import { MessageBubble, type UiMessage } from "./MessageBubble";
 import { Composer } from "./Composer";
+import { CHAT_BASE as BASE, ChatHeader, ChatSkeleton, DaySeparator, groupMessages } from "./ChatShell";
 
+// Primeira página menor (abre mais rápido); as anteriores vêm em blocos maiores.
 const PAGE = 50;
-const BASE: Record<ConversationType, string> = { direct: "/conversas", group: "/grupos", channel: "/canais" };
 
 export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   const { api, profile, guestPerms } = useSession();
@@ -27,9 +29,11 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   const chat = useChat();
   const conv = chat.conversations.find((c) => c.id === id) ?? null;
 
-  const [messages, setMessages] = useState<UiMessage[]>([]);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [hasMore, setHasMore] = useState(false);
+  // Reabertura: mostra na hora a última página conhecida e revalida em seguida.
+  const [initial] = useState(() => chat.conversations.some((c) => c.id === id) ? cachedHistory(id) : null);
+  const [messages, setMessages] = useState<UiMessage[]>(() => initial?.map((m) => ({ ...m, status: "sent" as const })) ?? []);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(initial ? "ready" : "loading");
+  const [hasMore, setHasMore] = useState(() => (initial ? initial.length >= FIRST_PAGE : false));
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -44,9 +48,13 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const preserveFrom = useRef<number | null>(null);
+  const cachedGeneration = useRef(getHistoryGeneration());
+  const receivedSequence = useRef(0);
+  const recentConfirmed = useRef(new Map<string, { sequence: number; message: Message }>());
   const [retriedList, setRetriedList] = useState(false);
 
   const isGuest = profile?.role === "guest";
+  const bounded = needsHistoryBound(profile, guestPerms);
   const canAttach = !isGuest || !!guestPerms?.can_send_attachments;
   const isAdmin = profile?.role === "admin";
   const archived = !!conv?.archived_at;
@@ -59,23 +67,55 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
     api.markRead(id).catch(() => undefined);
   }, [api, chat, id]);
 
-  const load = async () => {
-    setStatus("loading");
+  const load = async (retry = false) => {
+    const showing = !retry && !!conv && cachedHistory(id) !== null;
+    const snapshotGeneration = getHistoryGeneration();
+    const snapshotSequence = receivedSequence.current;
+    if (!showing) setStatus("loading");
     try {
-      const rows = await api.listMessages(id, { limit: PAGE });
-      // Preserva o que foi enviado enquanto o histórico carregava.
+      const rows = await loadHistory(api, id, { fresh: true, bounded });
+      if (getHistoryGeneration() !== snapshotGeneration) return;
+      cachedGeneration.current = snapshotGeneration;
+      // Mescla o resultado da consulta com eventos Realtime e envios concluídos
+      // depois que a consulta começou; sem perder mensagens nem reverter exclusões.
       setMessages((prev) => {
-        const ids = new Set(rows.map((r) => r.id));
-        return [...rows.map((m) => ({ ...m, status: "sent" as const })), ...prev.filter((p) => !ids.has(p.id))];
+        if (getHistoryGeneration() !== snapshotGeneration) return prev;
+        const oldest = rows[0]?.created_at;
+        const merged = new Map<string, UiMessage>();
+        for (const p of prev) {
+          if (p.status !== "sent" || (!!oldest && p.created_at < oldest)) merged.set(p.id, p);
+        }
+        for (const m of rows) merged.set(m.id, { ...m, status: "sent" });
+        for (const event of recentConfirmed.current.values()) {
+          if (event.sequence > snapshotSequence) {
+            merged.set(event.message.id, { ...event.message, status: "sent" });
+          }
+        }
+        return [...merged.values()].sort((a, b) => a.created_at.localeCompare(b.created_at));
       });
-      setHasMore(rows.length === PAGE);
+      if (!showing) {
+        setHasMore(rows.length >= FIRST_PAGE);
+        stickToBottom.current = true;
+      }
       setStatus("ready");
-      stickToBottom.current = true;
       markRead();
     } catch {
-      setStatus("error");
+      if (!showing) setStatus("error");
+      else toast.show({ tone: "error", title: t.common.errorGeneric });
     }
   };
+
+  // Ao sair, guarda a página visível para a próxima abertura ser instantânea.
+  const latest = useRef(messages);
+  useEffect(() => {
+    latest.current = messages;
+  }, [messages]);
+  useEffect(() => {
+    return () => {
+      const sent = latest.current.filter((m) => m.status === "sent");
+      if (sent.length) rememberHistory(id, sent, cachedGeneration.current);
+    };
+  }, [id]);
 
   useEffect(() => {
     // Carrega o histórico ao abrir a conversa (RF-009).
@@ -99,7 +139,7 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   useEffect(() => {
     return chat.addListener((m, kind) => {
       if (kind === "resync") {
-        api.listMessages(id, { limit: PAGE }).then((rows) => {
+        historyBound(api, id, bounded).then((after) => api.listMessages(id, { limit: PAGE, after })).then((rows) => {
           setMessages((prev) => {
             const pending = prev.filter((p) => p.status !== "sent");
             const map = new Map(prev.filter((p) => p.status === "sent").map((p) => [p.id, p]));
@@ -111,6 +151,7 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
         return;
       }
       if (m.conversation_id !== id) return;
+      recentConfirmed.current.set(m.id, { sequence: ++receivedSequence.current, message: m });
       setMessages((prev) => {
         const i = prev.findIndex((p) => p.id === m.id);
         if (i >= 0) {
@@ -123,7 +164,7 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
       });
       if (kind === "insert" && m.sender_id !== profile?.id) markRead();
     });
-  }, [api, chat, id, markRead, profile?.id]);
+  }, [api, bounded, chat, id, markRead, profile?.id]);
 
   useEffect(() => {
     const onVis = () => document.visibilityState === "visible" && markRead();
@@ -151,10 +192,11 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
 
   const loadOlder = async () => {
     const first = messages.find((m) => m.status === "sent");
-    if (!first) return;
+    if (!first || loadingOlder) return;
     setLoadingOlder(true);
     try {
-      const rows = await api.listMessages(id, { before: first.created_at, limit: PAGE });
+      const after = await historyBound(api, id, bounded);
+      const rows = await api.listMessages(id, { before: first.created_at, after, limit: PAGE });
       preserveFrom.current = scroller.current ? scroller.current.scrollHeight - scroller.current.scrollTop : null;
       setMessages((prev) => [...rows.map((m) => ({ ...m, status: "sent" as const })), ...prev]);
       setHasMore(rows.length === PAGE);
@@ -165,9 +207,36 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
     }
   };
 
+  // Histórico progressivo: carrega a página anterior ao chegar perto do topo
+  // (o botão continua disponível para teclado e leitores de tela).
+  const olderSentinel = useRef<HTMLDivElement>(null);
+  const olderBusy = useRef(false);
+  const loadOlderRef = useRef(loadOlder);
+  useEffect(() => {
+    loadOlderRef.current = loadOlder;
+  });
+  useEffect(() => {
+    const el = olderSentinel.current;
+    const root = scroller.current;
+    if (!el || !root || !hasMore || status !== "ready" || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries[0]?.isIntersecting || olderBusy.current) return;
+        olderBusy.current = true;
+        void loadOlderRef.current().finally(() => {
+          olderBusy.current = false;
+        });
+      },
+      { root, rootMargin: "240px 0px 0px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, status, messages.length]);
+
   const deliver = async (draft: UiMessage) => {
     try {
       const saved = await api.sendMessage({ id: draft.id, conversationId: id, body: draft.body, file: draft.file });
+      recentConfirmed.current.set(saved.id, { sequence: ++receivedSequence.current, message: saved });
       setMessages((prev) => prev.map((p) => (p.id === draft.id ? { ...saved, status: "sent" } : p)));
       chat.upsertLocalMessage(saved);
     } catch (e) {
@@ -260,25 +329,10 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
     }
   };
 
-  const grouped = useMemo(() => {
-    return messages.map((m, i) => {
-      const prev = messages[i - 1];
-      const newDay = !prev || new Date(prev.created_at).toDateString() !== new Date(m.created_at).toDateString();
-      const firstInRun =
-        newDay || !prev || prev.sender_id !== m.sender_id || new Date(m.created_at).getTime() - new Date(prev.created_at).getTime() > 5 * 60_000;
-      return { m, newDay, firstInRun };
-    });
-  }, [messages]);
+  const grouped = useMemo(() => groupMessages(messages), [messages]);
 
   const title = conv ? conversationTitle(conv) : "";
   const type = conv?.type ?? kind;
-  const subtitle = conv
-    ? conv.type === "direct"
-      ? conv.other_user_role
-        ? t.roles[conv.other_user_role]
-        : ""
-      : t.common.members(conv.member_count)
-    : "";
   const showHistoryNotice = isGuest && !guestPerms?.can_view_prior_history && type !== "direct";
 
   if (!conv && chat.listStatus === "ready" && retriedList && status !== "loading") {
@@ -293,54 +347,37 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   return (
     <section aria-label={title} className="flex h-full min-h-0 flex-col">
       {/* Cabeçalho da conversa */}
-      <header className="flex h-14 shrink-0 items-center gap-2 bg-header px-1.5 text-white pt-safe md:h-16 md:border-b md:border-line md:bg-surface md:px-4 md:text-fg">
-        <Link href={BASE[type]} aria-label={t.common.back} className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15 md:hidden">
-          <ArrowLeft className="size-6" />
-        </Link>
-        <Link href={`${BASE[type]}/${id}/detalhes`} aria-label={`${t.manage.details}: ${title}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 text-left md:-mx-2 md:px-2 md:hover:bg-hover">
-          <Avatar name={title || null} seed={conv?.other_user_id ?? id} kind={type} size={40} />
-          <span className="min-w-0">
-            <span className="flex items-center gap-1.5">
-              <span className="truncate text-[16px] font-semibold leading-tight">{title || "…"}</span>
-              {archived && <Archive className="size-4 shrink-0 opacity-80" aria-label={t.common.archived} />}
-            </span>
-            <span className="block truncate text-xs text-white/85 md:text-muted">{subtitle}</span>
-          </span>
-        </Link>
-        <span className="hidden items-center gap-1.5 rounded-full bg-hover px-3 py-1 text-xs text-muted lg:inline-flex" title={t.account.privacyBody}>
-          <ShieldCheck className="size-3.5" aria-hidden /> {t.chat.auditedNotice}
-        </span>
-        {isAdmin && type !== "direct" ? (
-          <ActionMenu
-            tone="inverse"
-            label={t.common.moreOptions}
-            items={[
-              { label: t.manage.details, icon: <Info />, href: `${BASE[type]}/${id}/detalhes` },
-              { label: t.manage.edit, icon: <Pencil />, href: `${BASE[type]}/${id}/detalhes`, hidden: archived },
-              { label: t.manage.manageMembers, icon: <UserPlus />, href: `${BASE[type]}/${id}/detalhes`, hidden: archived },
-              { label: t.manage.viewInAudit, icon: <FileSearch />, href: `/admin/auditoria?conversa=${encodeURIComponent(id)}` },
-              archived
-                ? { label: t.manage.unarchive, icon: <ArchiveRestore />, onSelect: () => void toggleArchive(false) }
-                : { label: type === "group" ? t.manage.archiveGroup : t.manage.archiveChannel, icon: <Archive />, tone: "danger", onSelect: () => setConfirmArchive(true) },
-            ]}
-          />
-        ) : (
-          <Link href={`${BASE[type]}/${id}/detalhes`} aria-label={t.chat.info} title={t.chat.info} className="inline-flex size-11 items-center justify-center rounded-full hover:bg-white/15 md:text-muted md:hover:bg-hover">
-            <Info className="size-[22px]" />
-          </Link>
-        )}
-      </header>
+      <ChatHeader
+        id={id}
+        kind={kind}
+        conv={conv}
+        actions={
+          isAdmin && type !== "direct" ? (
+            <ActionMenu
+              tone="inverse"
+              label={t.common.moreOptions}
+              items={[
+                { label: t.manage.details, icon: <Info />, href: `${BASE[type]}/${id}/detalhes` },
+                { label: t.manage.edit, icon: <Pencil />, href: `${BASE[type]}/${id}/detalhes`, hidden: archived },
+                { label: t.manage.manageMembers, icon: <UserPlus />, href: `${BASE[type]}/${id}/detalhes`, hidden: archived },
+                { label: t.manage.viewInAudit, icon: <FileSearch />, href: `/admin/auditoria?conversa=${encodeURIComponent(id)}` },
+                archived
+                  ? { label: t.manage.unarchive, icon: <ArchiveRestore />, onSelect: () => void toggleArchive(false) }
+                  : { label: type === "group" ? t.manage.archiveGroup : t.manage.archiveChannel, icon: <Archive />, tone: "danger", onSelect: () => setConfirmArchive(true) },
+              ]}
+            />
+          ) : undefined
+        }
+      />
 
       {/* Mensagens */}
       <div ref={scroller} onScroll={onScroll} className="tt-chat-pattern tt-scroll min-h-0 flex-1 overflow-y-auto pb-3" aria-live="polite" aria-relevant="additions">
-        {status === "loading" && (
-          <div className="flex h-full items-center justify-center"><Spinner label={t.common.loading} /></div>
-        )}
-        {status === "error" && <ErrorState onRetry={() => void load()} />}
+        {status === "loading" && <ChatSkeleton />}
+        {status === "error" && <ErrorState onRetry={() => void load(true)} />}
         {status === "ready" && (
           <>
             {hasMore && (
-              <div className="flex justify-center pt-3">
+              <div ref={olderSentinel} className="flex justify-center pt-3">
                 <Button variant="outline" size="sm" loading={loadingOlder} onClick={loadOlder}>{t.chat.loadOlder}</Button>
               </div>
             )}
@@ -359,13 +396,7 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
             ) : (
               grouped.map(({ m, newDay, firstInRun }) => (
                 <Fragment key={m.id}>
-                  {newDay && (
-                    <div className="sticky top-2 z-[1] my-3 flex justify-center">
-                      <span className="rounded-lg bg-surface px-3 py-1 text-xs font-medium text-muted shadow-soft">
-                        {formatDayLabel(m.created_at, locale, t.common.today, t.common.yesterday)}
-                      </span>
-                    </div>
-                  )}
+                  {newDay && <DaySeparator at={m.created_at} />}
                   <MessageBubble
                     m={m}
                     mine={m.sender_id === profile?.id}
