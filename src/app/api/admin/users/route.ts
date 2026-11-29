@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { MIN_PASSWORD_LENGTH } from "@/lib/data/api";
 import { getAdminSupabase, HttpError, requireAdmin } from "@/lib/supabase/server";
 import { assertSameOrigin, jsonError } from "../_shared";
 
@@ -26,7 +27,7 @@ export async function POST(req: Request) {
     if (fullName.length < 2 || fullName.length > 120) throw new HttpError(400, "invalid_name");
     if (!EMAIL_RE.test(email)) throw new HttpError(400, "invalid_email");
     if (!ROLES.has(role)) throw new HttpError(400, "invalid_role");
-    if (password.length < 12) throw new HttpError(400, "weak_password"); // RN-015
+    if (password.length < MIN_PASSWORD_LENGTH) throw new HttpError(400, "weak_password"); // RN-015
 
     const admin = getAdminSupabase();
     const { data, error } = await admin.auth.admin.createUser({

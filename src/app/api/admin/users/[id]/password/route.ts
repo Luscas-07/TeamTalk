@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { MIN_PASSWORD_LENGTH } from "@/lib/data/api";
 import { getAdminSupabase, HttpError, requireAdmin } from "@/lib/supabase/server";
 import { assertSameOrigin, jsonError } from "../../../_shared";
 
@@ -18,7 +19,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     if (!UUID_RE.test(id)) throw new HttpError(400, "invalid_user");
     const body = (await req.json().catch(() => null)) as { password?: string } | null;
     const password = body?.password ?? "";
-    if (password.length < 12) throw new HttpError(400, "weak_password");
+    if (password.length < MIN_PASSWORD_LENGTH) throw new HttpError(400, "weak_password");
 
     const admin = getAdminSupabase();
     const grant = await admin.rpc("grant_password_change", { p_admin: adminId, p_user: id });

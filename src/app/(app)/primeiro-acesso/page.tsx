@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { Field, Input } from "@/components/ui/Form";
 import { Notice } from "@/components/ui/Display";
 import { useSession } from "@/components/providers/SessionProvider";
+import { MIN_PASSWORD_LENGTH } from "@/lib/data/api";
 
 export default function FirstAccessPage() {
   const { api, refresh, signOut } = useSession();
@@ -18,7 +19,7 @@ export default function FirstAccessPage() {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError("");
-    if (password.length < 12) return setError("A nova senha precisa ter pelo menos 12 caracteres.");
+    if (password.length < MIN_PASSWORD_LENGTH) return setError(`A nova senha precisa ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres.`);
     if (password !== confirmation) return setError("As senhas informadas não coincidem.");
     setBusy(true);
     try {
@@ -49,18 +50,18 @@ export default function FirstAccessPage() {
           </p>
         </div>
         <form onSubmit={(e) => void submit(e)} className="space-y-4 rounded-2xl border border-line bg-surface p-5 shadow-soft">
-          <Field label="Nova senha" hint="Mínimo de 12 caracteres">
+          <Field label="Nova senha" hint={`Mínimo de ${MIN_PASSWORD_LENGTH} caracteres`}>
             {(field) => (
               <div className="relative">
                 <Lock className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
-                <Input {...field} type="password" autoComplete="new-password" minLength={12}
+                <Input {...field} type="password" autoComplete="new-password" minLength={MIN_PASSWORD_LENGTH}
                   value={password} onChange={(e) => setPassword(e.target.value)} className="pl-10" required />
               </div>
             )}
           </Field>
           <Field label="Confirmar nova senha">
             {(field) => (
-              <Input {...field} type="password" autoComplete="new-password" minLength={12}
+              <Input {...field} type="password" autoComplete="new-password" minLength={MIN_PASSWORD_LENGTH}
                 value={confirmation} onChange={(e) => setConfirmation(e.target.value)} required />
             )}
           </Field>

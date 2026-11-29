@@ -14,7 +14,7 @@
    Alternativa: integração GitHub do Supabase (Branching), que aplica `supabase/migrations` a partir do repositório.
 3. **Authentication → Sign In / Providers → Email**:
    - desative **Allow new users to sign up** (contas só pelo Administrador — RN-001);
-   - defina **Minimum password length = 12** (RN-015).
+   - defina **Minimum password length = 8** (RN-015).
 4. **Primeiro Administrador (RN-013)** — feito pela equipe, sem gravar senha no repositório:
    1. **Authentication → Users → Add user → Create new user**: e-mail do Admin, senha forte, marque *Auto confirm*.
    2. **SQL Editor**:

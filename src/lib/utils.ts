@@ -1,4 +1,5 @@
 import type { Locale } from "./i18n";
+import { MIN_PASSWORD_LENGTH } from "./data/api";
 
 export function cn(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(" ");
@@ -74,11 +75,28 @@ export function newId() {
   return crypto.randomUUID();
 }
 
-/** Senha forte para o cadastro (RN-015: mínimo de 12 caracteres). */
-export function generatePassword(length = 16) {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*?";
-  const values = crypto.getRandomValues(new Uint32Array(length));
-  return Array.from(values, (v) => alphabet[v % alphabet.length]).join("");
+/** Senha provisória: 8 caracteres por padrão e pelo menos uma letra
+ * maiúscula, uma minúscula, um número e um símbolo (RN-015). */
+export function generatePassword(length = MIN_PASSWORD_LENGTH) {
+  const groups = [
+    "ABCDEFGHJKLMNPQRSTUVWXYZ",
+    "abcdefghijkmnopqrstuvwxyz",
+    "23456789",
+    "!@#$%&*?",
+  ];
+  const randomIndex = (max: number) => {
+    const values = crypto.getRandomValues(new Uint32Array(1));
+    return values[0] % max;
+  };
+  const count = Math.max(MIN_PASSWORD_LENGTH, Math.trunc(length));
+  const password = groups.map((group) => group[randomIndex(group.length)]);
+  const alphabet = groups.join("");
+  while (password.length < count) password.push(alphabet[randomIndex(alphabet.length)]);
+  for (let i = password.length - 1; i > 0; i--) {
+    const j = randomIndex(i + 1);
+    [password[i], password[j]] = [password[j], password[i]];
+  }
+  return password.join("");
 }
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;

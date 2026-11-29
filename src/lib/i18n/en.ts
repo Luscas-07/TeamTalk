@@ -214,7 +214,7 @@ export const en: Dictionary = {
     generate: "Generate strong password",
     copy: "Copy",
     copied: "Copied",
-    passwordRule: "At least 12 characters (RN-015).",
+    passwordRule: "At least 8 characters (RN-015).",
     passwordDelivery:
       "Deliver the password to the user outside TeamTalk. For security it will not be shown again once saved (RN-014).",
     guestPermissions: "Initial guest permissions",
@@ -226,7 +226,7 @@ export const en: Dictionary = {
     errors: {
       name: "Enter the full name (2 to 120 characters).",
       email: "Enter a valid email.",
-      password: "The password must have at least 12 characters.",
+      password: "The password must have at least 8 characters.",
       duplicate: "An account with this email already exists.",
     },
     changePasswordTitle: (name: string) => `New password for ${name}`,

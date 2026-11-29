@@ -62,4 +62,4 @@ export interface TeamTalkApi {
 }
 
 export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
-export const MIN_PASSWORD_LENGTH = 12;
+export const MIN_PASSWORD_LENGTH = 8;

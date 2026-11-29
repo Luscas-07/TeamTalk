@@ -12,7 +12,18 @@ describe("utilitários", () => {
 
   it("gera senhas fortes com o tamanho mínimo da RN-015", () => {
     const pw = generatePassword();
-    expect(pw.length).toBeGreaterThanOrEqual(MIN_PASSWORD_LENGTH);
+    expect(MIN_PASSWORD_LENGTH).toBe(8);
+    expect(pw.length).toBe(8);
+    expect(generatePassword(16)).toHaveLength(16);
+    expect(generatePassword(4)).toHaveLength(8);
+    for (let i = 0; i < 20; i++) {
+      const password = generatePassword();
+      expect(password).toHaveLength(8);
+      expect(password).toMatch(/[A-Z]/);
+      expect(password).toMatch(/[a-z]/);
+      expect(password).toMatch(/[0-9]/);
+      expect(password).toMatch(/[!@#$%&*?]/);
+    }
     expect(new Set(Array.from({ length: 20 }, () => generatePassword())).size).toBe(20);
   });
 

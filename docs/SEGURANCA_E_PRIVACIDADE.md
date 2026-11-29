@@ -6,7 +6,7 @@
 
 | Controle | Implementação | Requisito |
 | --- | --- | --- |
-| Senhas | Somente hash no Supabase Auth; nunca exibidas após salvas; mínimo de 12 caracteres | RNF-001, RN-014, RN-015 |
+| Senhas | Somente hash no Supabase Auth; nunca exibidas após salvas; mínimo de 8 caracteres | RNF-001, RN-014, RN-015 |
 | Sem autocadastro | Perfil só nasce com `app_metadata.tt_role`, definido pela API administrativa; contas sem perfil não acessam nada | RN-001 |
 | Troca de senha só pelo Admin | Gatilho em `auth.users` exige autorização de uso único emitida pelo servidor | RF-003, RF-004 |
 | Autorização no banco | RLS em todas as tabelas; escrita sensível só por RPC com checagem de perfil | RNF-002 |

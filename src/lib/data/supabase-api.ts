@@ -1,7 +1,7 @@
 "use client";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { getBrowserSupabase } from "../supabase/client";
-import type { TeamTalkApi } from "./api";
+import { MIN_PASSWORD_LENGTH, type TeamTalkApi } from "./api";
 import {
   ApiError, type AdminAction, type AdminStats, type AuditAccessEntry, type AuditFilters, type AuditRecord,
   type CollectiveConversation, type ConversationSummary, type CreateUserInput, type GuestPermissions,
@@ -57,7 +57,7 @@ export class SupabaseApi implements TeamTalkApi {
   }
 
   async completeFirstLogin(password: string) {
-    if (password.length < 12) throw new ApiError("A senha deve ter pelo menos 12 caracteres", "validation");
+    if (password.length < MIN_PASSWORD_LENGTH) throw new ApiError(`A senha deve ter pelo menos ${MIN_PASSWORD_LENGTH} caracteres`, "validation");
     const { error: grantError } = await this.sb.rpc("grant_initial_password_change");
     if (grantError) throw toApiError(grantError);
     const { error } = await this.sb.auth.updateUser({ password });

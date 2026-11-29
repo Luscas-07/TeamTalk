@@ -214,7 +214,7 @@ export const ptBR = {
     generate: "Gerar senha forte",
     copy: "Copiar",
     copied: "Copiada",
-    passwordRule: "Mínimo de 12 caracteres (RN-015).",
+    passwordRule: "Mínimo de 8 caracteres (RN-015).",
     passwordDelivery:
       "Entregue a senha ao usuário por um canal fora do TeamTalk. Por segurança, ela não será exibida novamente depois de salva (RN-014).",
     guestPermissions: "Permissões iniciais do convidado",
@@ -226,7 +226,7 @@ export const ptBR = {
     errors: {
       name: "Informe o nome completo (2 a 120 caracteres).",
       email: "Informe um e-mail válido.",
-      password: "A senha precisa ter pelo menos 12 caracteres.",
+      password: "A senha precisa ter pelo menos 8 caracteres.",
       duplicate: "Já existe uma conta com este e-mail.",
     },
     changePasswordTitle: (name: string) => `Nova senha para ${name}`,
