@@ -134,7 +134,7 @@ export class SupabaseApi implements TeamTalkApi {
     return unwrap(await this.sb.rpc("start_direct_conversation", { p_other: otherUserId })) as string;
   }
 
-  async listMessages(conversationId: string, opts?: { before?: string; limit?: number }) {
+  async listMessages(conversationId: string, opts?: { before?: string; after?: string; limit?: number }) {
     let q = this.sb
       .from("messages")
       .select("*")
@@ -142,8 +142,23 @@ export class SupabaseApi implements TeamTalkApi {
       .order("created_at", { ascending: false })
       .limit(opts?.limit ?? 50);
     if (opts?.before) q = q.lt("created_at", opts.before);
+    if (opts?.after) q = q.gte("created_at", opts.after);
     const rows = unwrap(await q) as Message[];
     return rows.reverse();
+  }
+
+  async getMembershipStart(conversationId: string) {
+    const userId = await this.currentUserId();
+    if (!userId) throw new ApiError("no session", "unauthorized");
+    const row = unwrap(
+      await this.sb
+        .from("conversation_members")
+        .select("joined_at")
+        .eq("conversation_id", conversationId)
+        .eq("user_id", userId)
+        .maybeSingle(),
+    ) as { joined_at: string } | null;
+    return row?.joined_at ?? null;
   }
 
   async sendMessage({ id, conversationId, body, file }: SendMessageInput) {

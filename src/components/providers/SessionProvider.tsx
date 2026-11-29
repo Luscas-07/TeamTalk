@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { getApi, type GuestPermissions, type Profile, type TeamTalkApi } from "@/lib/data";
 import { config, isSupabaseConfigured } from "@/lib/config";
 import { usePrefs } from "./PreferencesProvider";
+import { clearHistory } from "@/lib/data/history-cache";
 
 type Status = "loading" | "anonymous" | "no-profile" | "deactivated" | "ready" | "unconfigured" | "error";
 
@@ -65,6 +66,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [profile?.locale, setLocale]);
 
   const signOut = useCallback(async () => {
+    clearHistory();
     await api?.signOut();
     setProfile(null);
     setGuestPerms(null);

@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Archive, Ban, Bell, ChevronDown, Hash, Megaphone, MessageSquarePlus, Paperclip, Plus, Search, UserPlus, Users, X } from "lucide-react";
 import type { ConversationSummary, ConversationType } from "@/lib/data";
+import { needsHistoryBound, prefetchHistory } from "@/lib/data/history-cache";
 import { cn, formatListTime, sectionBase } from "@/lib/utils";
 import { conversationHref, useChat } from "../providers/ChatProvider";
 import { usePrefs } from "../providers/PreferencesProvider";
@@ -54,12 +55,15 @@ function Preview({ c }: { c: ConversationSummary }) {
 
 export function ConversationItem({ c, active }: { c: ConversationSummary; active: boolean }) {
   const { t, locale } = usePrefs();
+  const { api, profile, guestPerms } = useSession();
   const title = conversationTitle(c);
   return (
     <li>
       <Link
         href={conversationHref(c)}
         aria-current={active ? "page" : undefined}
+        // O histórico começa a carregar já no toque, antes da navegação.
+        onPointerDown={() => prefetchHistory(api, c.id, needsHistoryBound(profile, guestPerms))}
         className={cn(
           "flex items-center gap-3 px-4 py-3 transition-colors",
           active ? "bg-brand-50 dark:bg-brand-900/25" : "hover:bg-hover",

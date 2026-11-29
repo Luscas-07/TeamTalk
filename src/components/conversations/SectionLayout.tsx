@@ -11,17 +11,33 @@ const BASE: Record<ConversationType, string> = { direct: "/conversas", group: "/
 
 /**
  * Layout das seções de conversa. Desktop: lista + área principal lado a lado.
- * Mobile: lista em tela cheia; ao abrir uma conversa, o chat ocupa a tela.
+ * Mobile: lista em tela cheia; ao abrir uma conversa, o chat ocupa a tela
+ * deslizando da direita (220 ms) e, ao voltar, a lista retorna da esquerda
+ * (180 ms). A lista nunca desmonta, então a rolagem dela é preservada.
+ * Com "reduzir movimento" ativo, a troca é imediata.
  */
 export function SectionLayout({ kind, children }: { kind: ConversationType; children: React.ReactNode }) {
   const path = usePathname();
   const detail = path !== BASE[kind];
   return (
     <div className="relative flex min-h-0 flex-1">
-      <div className={cn("relative min-h-0 w-full border-line md:flex md:w-[360px] md:shrink-0 md:flex-col md:border-r lg:w-[400px]", detail ? "hidden" : "flex flex-col")}>
+      <div
+        className={cn(
+          "relative min-h-0 w-full border-line md:flex md:w-[360px] md:shrink-0 md:flex-col md:border-r lg:w-[400px]",
+          "max-md:animate-back-in motion-reduce:animate-none",
+          detail ? "hidden" : "flex flex-col",
+        )}
+      >
         <ConversationListPane kind={kind} />
       </div>
-      <div className={cn("min-h-0 min-w-0 flex-1 flex-col", detail ? "flex" : "hidden md:flex")}>{children}</div>
+      <div
+        className={cn(
+          "min-h-0 min-w-0 flex-1 flex-col bg-bg max-md:animate-push-in motion-reduce:animate-none",
+          detail ? "flex" : "hidden md:flex",
+        )}
+      >
+        {children}
+      </div>
     </div>
   );
 }
