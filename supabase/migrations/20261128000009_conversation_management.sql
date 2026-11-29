@@ -166,7 +166,7 @@ begin
   insert into public.conversation_members (conversation_id, user_id, added_by)
   select p_conversation, u, auth.uid()
   from unnest(coalesce(p_add, '{}')) u
-  where exists (select 1 from public.profiles p where p.id = u)
+  where exists (select 1 from public.profiles p where p.id = u and p.is_active)
   on conflict do nothing;
 
   delete from public.conversation_members
