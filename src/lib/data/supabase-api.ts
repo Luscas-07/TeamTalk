@@ -4,7 +4,7 @@ import { getBrowserSupabase } from "../supabase/client";
 import type { TeamTalkApi } from "./api";
 import {
   ApiError, type AdminAction, type AdminStats, type AuditAccessEntry, type AuditFilters, type AuditRecord,
-  type CollectiveConversation, type ConversationSummary, type CreateUserInput, type GuestPermissions,
+  type CollectiveConversation, type CollectiveInput, type ConversationSummary, type PostingPolicy, type CreateUserInput, type GuestPermissions,
   type Member, type Message, type NotificationItem, type Profile, type RealtimeHandlers, type SendMessageInput,
 } from "./types";
 import type { Locale } from "../i18n";
@@ -40,6 +40,15 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   if (!res.ok) throw new ApiError(json.error ?? res.statusText, json.code ?? (res.status === 403 ? "forbidden" : "unknown"));
   return json;
 }
+
+const COLLECTIVE_COLUMNS =
+  "id, type, name, description, created_at, created_by, archived_at, posting_policy, conversation_members(user_id)";
+type CollectiveRow = Omit<CollectiveConversation, "member_ids"> & { conversation_members: { user_id: string }[] };
+const toCollective = ({ conversation_members, ...c }: CollectiveRow): CollectiveConversation => ({
+  ...c,
+  posting_policy: c.posting_policy ?? "all",
+  member_ids: conversation_members.map((m) => m.user_id),
+});
 
 const safeFileName = (name: string) =>
   name.normalize("NFKD").replace(/[^\w.\-]+/g, "_").replace(/_+/g, "_").slice(-120) || "arquivo";
@@ -210,6 +219,10 @@ export class SupabaseApi implements TeamTalkApi {
           { event: "INSERT", schema: "public", table: "conversation_members", filter: `user_id=eq.${uid}` },
           () => handlers.onMembershipChange(),
         )
+        // Edição/arquivamento de grupos e canais dos quais o usuário participa.
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "conversations" }, () =>
+          (handlers.onConversationChange ?? handlers.onMembershipChange)(),
+        )
         .subscribe((status) => {
           if (status === "SUBSCRIBED") handlers.onStatus("online");
           else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") handlers.onStatus("offline");
@@ -258,15 +271,37 @@ export class SupabaseApi implements TeamTalkApi {
     const rows = unwrap(
       await this.sb
         .from("conversations")
-        .select("id, type, name, description, created_at, conversation_members(user_id)")
+        .select(COLLECTIVE_COLUMNS)
         .neq("type", "direct")
         .order("name"),
-    ) as unknown as (Omit<CollectiveConversation, "member_ids"> & { conversation_members: { user_id: string }[] })[];
-    return rows.map(({ conversation_members, ...c }) => ({ ...c, member_ids: conversation_members.map((m) => m.user_id) }));
+    ) as unknown as CollectiveRow[];
+    return rows.map(toCollective);
   }
 
-  async createCollective(input: { type: "group" | "channel"; name: string; description: string | null; memberIds: string[] }) {
-    return unwrap(
+  async getCollective(conversationId: string) {
+    const row = unwrap(
+      await this.sb.from("conversations").select(COLLECTIVE_COLUMNS).eq("id", conversationId).neq("type", "direct").maybeSingle(),
+    ) as unknown as CollectiveRow | null;
+    return row ? toCollective(row) : null;
+  }
+
+  async updateCollective(conversationId: string, input: CollectiveInput) {
+    unwrap(
+      await this.sb.rpc("update_collective_conversation", {
+        p_conversation: conversationId,
+        p_name: input.name,
+        p_description: input.description,
+        p_posting_policy: input.posting_policy ?? null,
+      }),
+    );
+  }
+
+  async setArchived(conversationId: string, archived: boolean) {
+    unwrap(await this.sb.rpc("set_conversation_archived", { p_conversation: conversationId, p_archived: archived }));
+  }
+
+  async createCollective(input: { type: "group" | "channel"; name: string; description: string | null; memberIds: string[]; posting_policy?: PostingPolicy }) {
+    const id = unwrap(
       await this.sb.rpc("create_collective_conversation", {
         p_type: input.type,
         p_name: input.name,
@@ -274,6 +309,10 @@ export class SupabaseApi implements TeamTalkApi {
         p_member_ids: input.memberIds,
       }),
     ) as string;
+    if (input.type === "channel" && input.posting_policy === "admins") {
+      await this.updateCollective(id, { name: input.name, description: input.description, posting_policy: "admins" });
+    }
+    return id;
   }
 
   async setMembers(conversationId: string, add: string[], remove: string[]) {

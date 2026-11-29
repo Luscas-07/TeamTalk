@@ -41,7 +41,13 @@ export interface ConversationSummary {
   last_message_at: string | null;
   unread_count: number;
   created_at: string;
+  /** Grupo/canal arquivado: histórico somente leitura. */
+  archived_at?: string | null;
+  /** Canais: "admins" = somente Administradores publicam. */
+  posting_policy?: PostingPolicy;
 }
+
+export type PostingPolicy = "all" | "admins";
 
 export interface Message {
   id: string;
@@ -83,7 +89,16 @@ export interface CollectiveConversation {
   name: string;
   description: string | null;
   created_at: string;
+  created_by: string | null;
   member_ids: string[];
+  archived_at: string | null;
+  posting_policy: PostingPolicy;
+}
+
+export interface CollectiveInput {
+  name: string;
+  description: string | null;
+  posting_policy?: PostingPolicy;
 }
 
 export interface AuditRecord {
@@ -165,6 +180,8 @@ export type RealtimeStatus = "connecting" | "online" | "offline";
 export interface RealtimeHandlers {
   onMessage: (message: Message, kind: "insert" | "update") => void;
   onMembershipChange: () => void;
+  /** Nome, descrição, arquivamento ou política de publicação mudaram. */
+  onConversationChange?: () => void;
   onStatus: (status: RealtimeStatus) => void;
 }
 

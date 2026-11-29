@@ -98,3 +98,12 @@ export async function openAsyncUrl(getUrl: () => Promise<string>) {
     throw e;
   }
 }
+
+/** Aceita somente caminhos internos para "voltar" (evita redirecionamento aberto). */
+export function safeReturnTo(value: string | null | undefined, fallback: string) {
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return fallback;
+  return value;
+}
+
+export const sectionBase = (type: "direct" | "group" | "channel") =>
+  type === "direct" ? "/conversas" : type === "group" ? "/grupos" : "/canais";
