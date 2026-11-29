@@ -33,6 +33,10 @@ export function setHistoryOwner(userId: string | null) {
   clearHistory();
 }
 
+export function getHistoryGeneration() {
+  return generation;
+}
+
 export function clearHistory() {
   generation += 1;
   cache.clear();
@@ -122,6 +126,8 @@ export function patchHistory(m: Message, kind: "insert" | "update") {
 }
 
 /** Atualiza a página guardada com o estado que o chat aberto já tem. */
-export function rememberHistory(conversationId: string, rows: Message[]) {
+export function rememberHistory(conversationId: string, rows: Message[], expectedGeneration: number) {
+  // Uma limpeza por troca de conta ou revogação nunca pode ser desfeita no unmount.
+  if (expectedGeneration !== generation || owner === null) return;
   cache.set(conversationId, { rows: rows.slice(-FIRST_PAGE), at: Date.now() });
 }
