@@ -1,5 +1,5 @@
 "use client";
-import { memo } from "react";
+import { memo, useRef, type TouchEvent } from "react";
 import { AlertCircle, Ban, Check, Clock, Download, FileText, RotateCcw, Trash2, X } from "lucide-react";
 import type { Message } from "@/lib/data";
 import { avatarTone, cn, formatBytes, formatTime } from "@/lib/utils";
@@ -19,6 +19,9 @@ interface Props {
   onDiscard: () => void;
   onDelete: () => void;
   onOpenAttachment: () => void;
+  /** Only enabled for deleted messages belonging to an active Admin session. */
+  canInspectDeleted?: boolean;
+  onOpenDeletedMenu?: () => void;
 }
 
 function StatusIcon({ status }: { status: UiMessage["status"] }) {
@@ -30,10 +33,53 @@ function StatusIcon({ status }: { status: UiMessage["status"] }) {
 
 export const MessageBubble = memo(function MessageBubble({
   m, mine, senderName, showSender, firstInRun, selected, onSelect, onRetry, onDiscard, onDelete, onOpenAttachment,
+  canInspectDeleted = false, onOpenDeletedMenu,
 }: Props) {
   const { t, locale } = usePrefs();
   const deleted = !!m.deleted_at;
   const canAct = mine && !deleted && m.status === "sent";
+  const auditGesture = deleted && canInspectDeleted && m.status === "sent";
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastTap = useRef(0);
+  const held = useRef(false);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const cancelHold = () => {
+    if (holdTimer.current) clearTimeout(holdTimer.current);
+    holdTimer.current = null;
+  };
+  const beginTouch = (event: TouchEvent<HTMLDivElement>) => {
+    if (!auditGesture) return;
+    cancelHold();
+    held.current = false;
+    const touch = event.touches[0];
+    touchStart.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
+    holdTimer.current = setTimeout(() => {
+      held.current = true;
+      lastTap.current = 0;
+      onOpenDeletedMenu?.();
+    }, 550);
+  };
+  const moveTouch = (event: TouchEvent<HTMLDivElement>) => {
+    if (!touchStart.current || !event.touches[0]) return;
+    const touch = event.touches[0];
+    if (Math.hypot(touch.clientX - touchStart.current.x, touch.clientY - touchStart.current.y) > 12) {
+      cancelHold();
+      touchStart.current = null;
+      lastTap.current = 0;
+    }
+  };
+  const finishTouch = () => {
+    if (!auditGesture) return;
+    const validTap = !!touchStart.current && !held.current;
+    cancelHold();
+    touchStart.current = null;
+    if (!validTap) return;
+    const now = Date.now();
+    if (lastTap.current && now - lastTap.current <= 350) {
+      lastTap.current = 0;
+      onOpenDeletedMenu?.();
+    } else lastTap.current = now;
+  };
   const attachmentName = m.attachment_name ?? m.file?.name;
   const attachmentSize = m.attachment_size ?? m.file?.size;
   const hasAttachment = !deleted && (!!m.attachment_path || !!m.file);
@@ -41,18 +87,33 @@ export const MessageBubble = memo(function MessageBubble({
   return (
     <div className={cn("flex flex-col px-3 md:px-[6%]", mine ? "items-end" : "items-start", firstInRun ? "mt-2.5" : "mt-0.5")}>
       <div
-        role={canAct ? "button" : undefined}
-        tabIndex={canAct ? 0 : undefined}
+        role={canAct || auditGesture ? "button" : undefined}
+        tabIndex={canAct || auditGesture ? 0 : undefined}
+        aria-label={auditGesture ? t.chat.deletedOptions : undefined}
         aria-expanded={canAct ? selected : undefined}
+        title={auditGesture ? t.chat.deletedGestureHint : undefined}
         onClick={canAct ? onSelect : undefined}
-        onKeyDown={canAct ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onSelect()) : undefined}
+        onKeyDown={canAct || auditGesture ? (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            if (auditGesture) onOpenDeletedMenu?.();
+            else onSelect();
+          }
+        } : undefined}
+        onContextMenu={auditGesture ? (e) => { e.preventDefault(); cancelHold(); onOpenDeletedMenu?.(); } : undefined}
+        onDoubleClick={auditGesture ? (e) => { e.preventDefault(); onOpenDeletedMenu?.(); } : undefined}
+        onTouchStart={auditGesture ? beginTouch : undefined}
+        onTouchMove={auditGesture ? moveTouch : undefined}
+        onTouchEnd={auditGesture ? finishTouch : undefined}
+        onTouchCancel={auditGesture ? () => { cancelHold(); touchStart.current = null; } : undefined}
         className={cn(
           "relative max-w-[85%] rounded-2xl px-3 pb-1.5 pt-2 text-[15px] leading-snug shadow-soft md:max-w-[65%]",
           mine ? "bg-bubble-out text-fg" : "bg-bubble-in text-fg",
           firstInRun && (mine ? "rounded-tr-md" : "rounded-tl-md"),
           m.status === "failed" && "ring-1 ring-danger/60",
           m.status === "sending" && "opacity-80",
-          canAct && "cursor-pointer",
+          (canAct || auditGesture) && "cursor-pointer",
+          auditGesture && "touch-manipulation focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600",
           selected && "ring-2 ring-brand-600",
           "animate-pop",
         )}

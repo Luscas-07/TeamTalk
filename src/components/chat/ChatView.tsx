@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Info, Lock, MessageCircleOff, ShieldCheck } from "lucide-react";
-import { ApiError, type ConversationType, type Member, type Message } from "@/lib/data";
-import { cn, formatDayLabel, newId, openAsyncUrl } from "@/lib/utils";
+import { ArrowLeft, Eye, FileText, Info, Lock, MessageCircleOff, ShieldCheck } from "lucide-react";
+import { ApiError, type AuditRecord, type ConversationType, type Member, type Message } from "@/lib/data";
+import { cn, formatBytes, formatDateTime, formatDayLabel, newId, openAsyncUrl } from "@/lib/utils";
 import { useChat } from "../providers/ChatProvider";
 import { usePrefs } from "../providers/PreferencesProvider";
 import { useSession } from "../providers/SessionProvider";
@@ -33,6 +33,10 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [deletedMenu, setDeletedMenu] = useState<Message | null>(null);
+  const [auditTarget, setAuditTarget] = useState<Message | null>(null);
+  const [auditRecord, setAuditRecord] = useState<AuditRecord | null>(null);
+  const [auditStatus, setAuditStatus] = useState<"loading" | "ready" | "error">("loading");
   const [members, setMembers] = useState<Member[] | null>(null);
 
   const scroller = useRef<HTMLDivElement>(null);
@@ -217,6 +221,21 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
   const openAttachment = (path: string) =>
     openAsyncUrl(() => api.getAttachmentUrl(path)).catch(() => toast.show({ tone: "error", title: t.chat.downloadFailed }));
 
+  const inspectDeleted = async (m: Message) => {
+    if (profile?.role !== "admin" || !m.deleted_at) return;
+    setDeletedMenu(null);
+    setAuditTarget(m);
+    setAuditRecord(null);
+    setAuditStatus("loading");
+    try {
+      const record = await api.auditDeletedMessage(m.id);
+      setAuditRecord(record);
+      setAuditStatus("ready");
+    } catch {
+      setAuditStatus("error");
+    }
+  };
+
   const openInfo = async () => {
     setInfoOpen(true);
     if (!members) setMembers(await api.listMembers(id).catch(() => []));
@@ -321,6 +340,8 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
                     onDiscard={() => setMessages((prev) => prev.filter((p) => p.id !== m.id))}
                     onDelete={() => setConfirmDelete(m.id)}
                     onOpenAttachment={() => m.attachment_path && void openAttachment(m.attachment_path)}
+                    canInspectDeleted={profile?.role === "admin" && !!m.deleted_at}
+                    onOpenDeletedMenu={() => setDeletedMenu(m)}
                   />
                 </Fragment>
               ))
@@ -343,6 +364,81 @@ export function ChatView({ id, kind }: { id: string; kind: ConversationType }) {
         }
       >
         <p className="text-sm text-muted">{t.chat.deleteConfirmBody}</p>
+      </Modal>
+
+      <Modal
+        open={!!deletedMenu}
+        onClose={() => setDeletedMenu(null)}
+        title={t.chat.deletedOptions}
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-muted">{t.chat.deletedMenuHelp}</p>
+          <Button block variant="outline" icon={<Eye className="size-4" />}
+            onClick={() => deletedMenu && void inspectDeleted(deletedMenu)}>
+            {t.chat.viewDeletedOriginal}
+          </Button>
+          <Link href="/admin/auditoria"
+            className="flex min-h-11 items-center justify-center rounded-xl px-3 text-sm font-semibold text-brand-700 hover:bg-brand-50 dark:text-brand-300"
+            onClick={() => setDeletedMenu(null)}>
+            {t.chat.openFullAudit}
+          </Link>
+        </div>
+      </Modal>
+
+      <Modal open={!!auditTarget} onClose={() => setAuditTarget(null)}
+        title={t.chat.deletedDetails} size="md">
+        {auditStatus === "loading" ? (
+          <Spinner className="py-7" label={t.common.loading} />
+        ) : auditStatus === "error" ? (
+          <div className="space-y-3" role="alert">
+            <p className="text-sm text-danger">{t.chat.deletedAuditError}</p>
+            <Button variant="outline" onClick={() => auditTarget && void inspectDeleted(auditTarget)}>
+              {t.common.retry}
+            </Button>
+          </div>
+        ) : !auditRecord ? (
+          <p className="text-sm text-muted">{t.chat.deletedAuditMissing}</p>
+        ) : (
+          <div className="space-y-4 text-sm">
+            <p className="flex items-center gap-2 text-xs text-muted">
+              <ShieldCheck className="size-4 shrink-0" aria-hidden />
+              {t.chat.deletedAuditLogged}
+            </p>
+            <div className="space-y-1">
+              <p className="font-semibold">{auditRecord.sender_name}</p>
+              <p className="break-all text-xs text-muted">{auditRecord.sender_email}</p>
+              <p className="text-xs text-muted">{t.chat.sentAt}: {formatDateTime(auditRecord.message_created_at, locale)}</p>
+              {auditRecord.deleted_at && (
+                <p className="text-xs text-muted">
+                  {t.chat.deletedAt}: {formatDateTime(auditRecord.deleted_at, locale)}
+                </p>
+              )}
+            </div>
+            {auditRecord.body ? (
+              <div className="whitespace-pre-wrap break-words rounded-xl border border-line bg-hover p-3">
+                {auditRecord.body}
+              </div>
+            ) : !auditRecord.has_attachment ? (
+              <p className="text-sm italic text-muted">{t.chat.deletedNoText}</p>
+            ) : null}
+            {auditRecord.has_attachment && (
+              <Button block variant="outline" icon={<FileText className="size-4" />}
+                onClick={() => void openAsyncUrl(
+                  () => api.auditAttachmentUrl(auditRecord.event_id),
+                ).catch(() => toast.show({ tone: "error", title: t.chat.downloadFailed }))}>
+                {auditRecord.attachment_name || t.chat.download}
+                {auditRecord.attachment_size !== null && (
+                  <span className="text-xs font-normal text-muted">
+                    {formatBytes(auditRecord.attachment_size)}
+                  </span>
+                )}
+              </Button>
+            )}
+            <p className="break-all text-[11px] text-muted">
+              {t.chat.auditHash}: {auditRecord.hash.slice(0, 16)}…
+            </p>
+          </div>
+        )}
       </Modal>
 
       <Modal open={infoOpen} onClose={() => setInfoOpen(false)} title={t.chat.info}>
