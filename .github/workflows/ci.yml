@@ -1,5 +1,7 @@
 # CI do TeamTalk (Issue #5). Roda também em PRs encadeados (branches de recursos).
-# - Sem segredos e sem acesso a Supabase/Vercel reais.
+# - Sem segredos e sem acesso a Supabase/Vercel reais. Exceção: a sonda de
+#   latência do job de desempenho, que só roda em execução manual
+#   (workflow_dispatch) e faz apenas GETs públicos, sem login.
 # - Sem pull_request_target; permissões mínimas.
 # - O banco usado nos testes é um PostgreSQL descartável do próprio runner,
 #   com um stub do Supabase (não é infraestrutura do projeto).
@@ -60,3 +62,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash supabase/tests/run.sh
+
+  perf:
+    name: Desempenho — abertura de conversas (mobile, rede lenta)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build (modo demonstração, sem credenciais)
+        run: npm run build
+        env:
+          NEXT_PUBLIC_TT_DEMO_MODE: "true"
+          NEXT_TELEMETRY_DISABLED: "1"
+      - name: Chromium para medição
+        run: npm i --no-save --no-audit --no-fund playwright@1.65.1 && npx playwright install --with-deps chromium
+      - name: Medir abertura de conversas (Android 390×844, CPU 4×, 4G lento e 3G)
+        run: |
+          npx next start -p 3100 > /tmp/next.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://localhost:3100/login > /dev/null && break; sleep 1; done
+          node scripts/perf/open-conversation.mjs
+        env:
+          NEXT_PUBLIC_TT_DEMO_MODE: "true"
+          PERF_ENFORCE: "1"
+          PERF_OUT: perf-abertura.json
+      - name: Sonda de latência online (Vercel e Supabase, somente leitura)
+        if: always() && github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: bash scripts/perf/probe-infra.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desempenho-abertura
+          path: perf-abertura.json
+          if-no-files-found: ignore
