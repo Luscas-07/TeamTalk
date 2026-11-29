@@ -51,7 +51,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
 
   const reload = useCallback(async () => {
     try {
-      const [list, ppl] = await Promise.all([api.listConversations(), api.listProfiles()]);
+      const [list, ppl] = await Promise.all([
+        api.listConversations(),
+        api.listProfiles().then((rows) => rows.filter((p) => p.is_active !== false)),
+      ]);
       setConversations(list);
       setPeople(new Map(ppl.map((p) => [p.id, p])));
       setListStatus("ready");

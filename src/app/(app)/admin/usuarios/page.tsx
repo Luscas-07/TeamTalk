@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Clock, KeyRound, Search, ShieldCheck, UserPlus, Users, Wand2, Copy } from "lucide-react";
+import { CheckCircle2, Clock, KeyRound, Search, ShieldCheck, UserPlus, Users, Wand2, Copy, Ban, RotateCcw, Trash2 } from "lucide-react";
 import { MIN_PASSWORD_LENGTH, type Profile, type Role } from "@/lib/data";
 import { cn, generatePassword } from "@/lib/utils";
 import { Page } from "@/components/shell/Page";
@@ -25,6 +25,13 @@ export default function UsersPage() {
   const [password, setPassword] = useState("");
   const [pwError, setPwError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [statusTarget, setStatusTarget] = useState<Profile | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Profile | null>(null);
+  const [confirmEmail, setConfirmEmail] = useState("");
+  const [confirmTest, setConfirmTest] = useState(false);
+  const [actionError, setActionError] = useState("");
+  const [busyAccount, setBusyAccount] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
 
   const load = useCallback(() => {
     setError(false);
@@ -39,8 +46,10 @@ export default function UsersPage() {
     const q = query.trim().toLowerCase();
     return (users ?? [])
       .filter((u) => role === "all" || u.role === role)
+      .filter((u) => statusFilter === "all" ||
+        (statusFilter === "active" ? u.is_active !== false : u.is_active === false))
       .filter((u) => !q || u.full_name.toLowerCase().includes(q) || u.email.includes(q));
-  }, [users, query, role]);
+  }, [users, query, role, statusFilter]);
 
   const openChange = (u: Profile) => {
     setTarget(u);
@@ -64,6 +73,46 @@ export default function UsersPage() {
     } finally {
       setSaving(false);
       setPassword("");
+    }
+  };
+
+  const saveStatus = async () => {
+    if (!statusTarget || statusTarget.role === "admin") return;
+    setBusyAccount(true);
+    setActionError("");
+    try {
+      const activate = statusTarget.is_active === false;
+      await api.setUserActive(statusTarget.id, activate);
+      setStatusTarget(null);
+      load();
+      toast.show({ tone: "success", title: activate ? "Usuário reativado" : "Usuário desativado" });
+    } catch {
+      setActionError("Não foi possível atualizar o usuário. Tente novamente ou verifique as permissões.");
+    } finally {
+      setBusyAccount(false);
+    }
+  };
+
+  const openDelete = (user: Profile) => {
+    setDeleteTarget(user);
+    setConfirmEmail("");
+    setConfirmTest(false);
+    setActionError("");
+  };
+
+  const removeTestUser = async () => {
+    if (!deleteTarget || !confirmTest || confirmEmail.trim().toLowerCase() !== deleteTarget.email.toLowerCase()) return;
+    setBusyAccount(true);
+    setActionError("");
+    try {
+      await api.deleteTestUser(deleteTarget.id, confirmEmail);
+      setDeleteTarget(null);
+      load();
+      toast.show({ tone: "success", title: "Conta de teste excluída" });
+    } catch {
+      setActionError("Exclusão bloqueada: a conta precisa estar desativada e sem mensagens, termos aceitos ou vínculos. A auditoria é preservada.");
+    } finally {
+      setBusyAccount(false);
     }
   };
 
@@ -112,6 +161,16 @@ export default function UsersPage() {
         </div>
       </div>
 
+      <div className="mb-3 flex flex-wrap items-center gap-2" aria-label="Filtrar por situação">
+        {(["all", "active", "inactive"] as const).map((status) => (
+          <button key={status} type="button" onClick={() => setStatusFilter(status)}
+            aria-pressed={statusFilter === status}
+            className={cn("min-h-9 rounded-full border px-3 text-xs font-semibold",
+              statusFilter === status ? "border-brand-700 bg-brand-700 text-white" : "border-line bg-surface text-muted")}>
+            {status === "all" ? "Todos" : status === "active" ? "Ativos" : "Desativados"}
+          </button>
+        ))}
+      </div>
       <Card className="overflow-hidden">
         {!users && !error && <ListSkeleton />}
         {error && <ErrorState onRetry={load} />}
@@ -124,6 +183,11 @@ export default function UsersPage() {
                 <p className="flex items-center gap-2">
                   <span className="truncate font-semibold">{u.full_name}</span>
                   <RoleBadge role={u.role} />
+                  <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+                    u.is_active === false ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200" :
+                    "bg-green-100 text-green-900 dark:bg-green-950 dark:text-green-200")}>
+                    {u.is_active === false ? "Desativado" : "Ativo"}
+                  </span>
                 </p>
                 <p className="truncate text-sm text-muted">{u.email}</p>
                 {u.role !== "admin" && (
@@ -140,9 +204,22 @@ export default function UsersPage() {
                   </Link>
                 )}
                 {u.role !== "admin" ? (
-                  <Button variant="outline" size="sm" className="flex-1 sm:flex-none" icon={<KeyRound className="size-4" />} onClick={() => openChange(u)}>
-                    {t.users.changePassword}
-                  </Button>
+                  <>
+                    <Button variant="outline" size="sm" className="flex-1 sm:flex-none" icon={<KeyRound className="size-4" />} onClick={() => openChange(u)}>
+                      {t.users.changePassword}
+                    </Button>
+                    <Button variant="outline" size="sm" className="flex-1 sm:flex-none"
+                      icon={u.is_active === false ? <RotateCcw className="size-4" /> : <Ban className="size-4" />}
+                      onClick={() => { setActionError(""); setStatusTarget(u); }}>
+                      {u.is_active === false ? "Reativar" : "Desativar"}
+                    </Button>
+                    {u.is_active === false && (
+                      <Button variant="danger" size="sm" className="flex-1 sm:flex-none"
+                        icon={<Trash2 className="size-4" />} onClick={() => openDelete(u)}>
+                        Excluir teste
+                      </Button>
+                    )}
+                  </>
                 ) : null}
               </div>
             </li>
@@ -177,6 +254,55 @@ export default function UsersPage() {
             )}
           </Field>
           <Notice tone="warn">{t.users.passwordDelivery}</Notice>
+        </div>
+      </Modal>
+      <Modal
+        open={!!statusTarget}
+        onClose={() => { if (!busyAccount) setStatusTarget(null); }}
+        title={statusTarget?.is_active === false ? "Reativar colaborador" : "Desativar colaborador"}
+        footer={
+          <>
+            <Button variant="ghost" disabled={busyAccount} onClick={() => setStatusTarget(null)}>Cancelar</Button>
+            <Button loading={busyAccount} variant={statusTarget?.is_active === false ? "primary" : "danger"}
+              onClick={saveStatus}>
+              {statusTarget?.is_active === false ? "Reativar" : "Desativar"}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm">
+          <p><strong>{statusTarget?.full_name}</strong> — {statusTarget?.email}</p>
+          <p>{statusTarget?.is_active === false
+            ? "O usuário voltará a acessar o TeamTalk com suas credenciais anteriores."
+            : "O usuário perderá o acesso imediatamente. Conversas, mensagens e registros de auditoria serão preservados."}</p>
+          {actionError && <Notice tone="danger">{actionError}</Notice>}
+        </div>
+      </Modal>
+      <Modal
+        open={!!deleteTarget}
+        onClose={() => { if (!busyAccount) setDeleteTarget(null); }}
+        title="Excluir conta de teste"
+        footer={
+          <>
+            <Button variant="ghost" disabled={busyAccount} onClick={() => setDeleteTarget(null)}>Cancelar</Button>
+            <Button variant="danger" loading={busyAccount}
+              disabled={!confirmTest || confirmEmail.trim().toLowerCase() !== deleteTarget?.email.toLowerCase()}
+              onClick={removeTestUser}>Excluir definitivamente</Button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-sm">
+          <Notice tone="warn">Esta opção é somente para contas de teste, já desativadas e sem histórico de mensagens, termos aceitos ou vínculos. Os registros de auditoria serão preservados.</Notice>
+          <p>Para confirmar, digite o e-mail completo de <strong>{deleteTarget?.full_name}</strong>:</p>
+          <Input type="email" autoComplete="off" value={confirmEmail}
+            onChange={(e) => setConfirmEmail(e.target.value)}
+            placeholder={deleteTarget?.email} aria-label="Confirme o e-mail" />
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-1 size-4 accent-brand-700"
+              checked={confirmTest} onChange={(e) => setConfirmTest(e.target.checked)} />
+            <span>Confirmo que esta é uma conta de teste e entendo que a exclusão do acesso é irreversível.</span>
+          </label>
+          {actionError && <Notice tone="danger">{actionError}</Notice>}
         </div>
       </Modal>
     </Page>
