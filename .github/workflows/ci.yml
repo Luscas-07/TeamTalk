@@ -94,6 +94,9 @@ jobs:
         if: always() && github.event_name == 'workflow_dispatch'
         continue-on-error: true
         run: bash scripts/perf/probe-infra.sh
+        env:
+          # URL pública do projeto (a mesma embutida no JavaScript do site).
+          PERF_SUPABASE_URL: https://xjkfqeaspvrhfczsiixj.supabase.co
       - uses: actions/upload-artifact@v4
         if: always()
         with:
